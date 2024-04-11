@@ -872,54 +872,36 @@ void Z80::nmi() {
 
 void Z80::execute() {
 
-    m_opCode = Z80opsImpl->fetchOpcode(REG_PC);
-    regR++;
+    if (!prefixOpcode) {
+        m_opCode = Z80opsImpl->fetchOpcode(REG_PC);
+        regR++;
 
 #ifdef WITH_BREAKPOINT_SUPPORT
-    if (breakpointEnabled && prefixOpcode == 0) {
+    if (breakpointEnabled) {
         m_opCode = Z80opsImpl->breakpoint(REG_PC, m_opCode);
     }
 #endif
-    if (!halted) {
+
+        if (halted)
+            return;
+
         REG_PC++;
-
-        // El prefijo 0xCB no cuenta para esta guerra.
-        // En CBxx todas las xx producen un código válido
-        // de instrucción, incluyendo CBCB.
-        // switch (prefixOpcode) {
-        //     case 0x00:
-        //         flagQ = pendingEI = false;
-        //         decodeOpcode(m_opCode);
-        //         break;
-        //     case 0xDD:
-        //         prefixOpcode = 0;
-        //         decodeDDFD(m_opCode, regIX);
-        //         break;
-        //     case 0xED:
-        //         prefixOpcode = 0;
-        //         decodeED(m_opCode);
-        //         break;
-        //     case 0xFD:
-        //         prefixOpcode = 0;
-        //         decodeDDFD(m_opCode, regIY);
-        //         break;
-        //     default:
-        //         return;
-        // }
-
-        // if (prefixOpcode != 0)
-        //     return;
-
         flagQ = pendingEI = false;
         decodeOpcode(m_opCode);
-        lastFlagQ = flagQ;
+    } else {
+        decodeOpcode(prefixOpcode);
+    }
+
+    if (prefixOpcode)
+        return;
+
+    lastFlagQ = flagQ;
 
 #ifdef WITH_EXEC_DONE
         if (execDone) {
             Z80opsImpl->execDone();
         }
 #endif
-    }
 
     // Primero se comprueba NMI
     // Si se activa NMI no se comprueba INT porque la siguiente
@@ -2254,10 +2236,9 @@ void Z80::decodeOpcode(uint8_t opCode) {
         }
         case 0xDD:
         { /* Subconjunto de instrucciones */
-            // opCode = Z80opsImpl->fetchOpcode(REG_PC++);
-            // regR++;
-            // decodeDDFD(opCode, regIX);
-            decodeSubSet(0xDD);
+            opCode = Z80opsImpl->fetchOpcode(REG_PC++);
+            regR++;
+            decodeDDFD(opCode, regIX);
             break;
         }
         case 0xDE:
@@ -2361,10 +2342,9 @@ void Z80::decodeOpcode(uint8_t opCode) {
             REG_PC = REG_PC + 2;
             break;
         case 0xED: /*Subconjunto de instrucciones*/
-            // opCode = Z80opsImpl->fetchOpcode(REG_PC++);
-            // regR++;
-            // decodeED(opCode);
-            decodeSubSet(0xED);
+            opCode = Z80opsImpl->fetchOpcode(REG_PC++);
+            regR++;
+            decodeED(opCode);
             break;
         case 0xEE: /* XOR n */
             xor_(Z80opsImpl->peek8(REG_PC));
@@ -2451,10 +2431,9 @@ void Z80::decodeOpcode(uint8_t opCode) {
             REG_PC = REG_PC + 2;
             break;
         case 0xFD: /* Subconjunto de instrucciones */
-            // opCode = Z80opsImpl->fetchOpcode(REG_PC++);
-            // regR++;
-            // decodeDDFD(opCode, regIY);
-            decodeSubSet(0xFD);
+            opCode = Z80opsImpl->fetchOpcode(REG_PC++);
+            regR++;
+            decodeDDFD(opCode, regIY);
             break;
         case 0xFE: /* CP n */
             cp(Z80opsImpl->peek8(REG_PC));
@@ -2465,27 +2444,6 @@ void Z80::decodeOpcode(uint8_t opCode) {
             push(REG_PC);
             REG_PC = REG_WZ = 0x38;
     } /* del switch( codigo ) */
-}
-
-//Subconjunto de instrucciones 0xCB
-void Z80::decodeSubSet(uint8_t prefix) {
-    uint8_t opCode = prefix;
-    do {
-        prefix = opCode;
-        opCode = Z80opsImpl->fetchOpcode(REG_PC++);
-        regR++;
-    } while (opCode == 0xDD || opCode == 0xED || opCode == 0xFD);
-
-    switch (prefix) {
-        case 0xDD: // 0xDD
-            decodeDDFD(opCode, regIX);
-            break;
-        case 0xED: // 0xED
-            decodeED(opCode);
-            break;
-        case 0xFD: // 0xFD
-            decodeDDFD(opCode, regIY);
-    }
 }
 
 void Z80::decodeCB() {
@@ -3867,6 +3825,8 @@ void Z80::decodeCB() {
  * interrupciones entre cada prefijo.
  */
 void Z80::decodeDDFD(uint8_t opCode, RegisterPair& regIXY) {
+    prefixOpcode = 0;
+
     switch (opCode) {
         case 0x09:
         { /* ADD IX,BC */
@@ -4372,9 +4332,9 @@ void Z80::decodeDDFD(uint8_t opCode, RegisterPair& regIXY) {
             decodeDDFDCB(opCode, REG_WZ);
             break;
         }
-        // case 0xDD:
-        //     prefixOpcode = 0xDD;
-        //     break;
+        case 0xDD:
+            prefixOpcode = 0xDD;
+            break;
         case 0xE1:
         { /* POP IX */
             regIXY.word = pop();
@@ -4405,22 +4365,22 @@ void Z80::decodeDDFD(uint8_t opCode, RegisterPair& regIXY) {
             REG_PC = regIXY.word;
             break;
         }
-        // case 0xED:
-        // {
-        //     prefixOpcode = 0xED;
-        //     break;
-        // }
+        case 0xED:
+        {
+            prefixOpcode = 0xED;
+            break;
+        }
         case 0xF9:
         { /* LD SP,IX */
             Z80opsImpl->addressOnBus(getPairIR().word, 2);
             REG_SP = regIXY.word;
             break;
         }
-        // case 0xFD:
-        // {
-        //     prefixOpcode = 0xFD;
-        //     break;
-        // }
+        case 0xFD:
+        {
+            prefixOpcode = 0xFD;
+            break;
+        }
         default:
         {
             // Detrás de un DD/FD o varios en secuencia venía un código
@@ -4935,8 +4895,8 @@ void Z80::decodeDDFDCB(uint8_t opCode, uint16_t address) {
 }
 
 //Subconjunto de instrucciones 0xED
-
 void Z80::decodeED(uint8_t opCode) {
+    prefixOpcode = 0;
     switch (opCode) {
         case 0x40:
         { /* IN B,(C) */
@@ -5421,15 +5381,15 @@ void Z80::decodeED(uint8_t opCode) {
             }
             break;
         }
-        // case 0xDD:
-        //     prefixOpcode = 0xDD;
-        //     break;
-        // case 0xED:
-        //     prefixOpcode = 0xED;
-        //     break;
-        // case 0xFD:
-        //     prefixOpcode = 0xFD;
-        //     break;
+        case 0xDD:
+            prefixOpcode = 0xDD;
+            break;
+        case 0xED:
+            prefixOpcode = 0xED;
+            break;
+        case 0xFD:
+            prefixOpcode = 0xFD;
+            break;
         default:
         {
             break;

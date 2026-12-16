@@ -80,10 +80,10 @@ void Z80sim::execDone(void) {}
 uint8_t Z80sim::breakpoint(uint16_t address, uint8_t opcode) {
     // Emulate CP/M Syscall at address 5
 
-#ifdef WITH_BREAKPOINT_SUPPORT
-    if (address != 0x0005)
-         return opcode;
-#endif
+// #ifdef WITH_BREAKPOINT_SUPPORT
+//     if (address != 0x0005)
+//          return opcode;
+// #endif
 
     switch (cpu.getRegC()) {
         case 0: // BDOS 0 System Reset
@@ -131,7 +131,8 @@ void Z80sim::runTest(std::ifstream* f) {
     f->close();
 
 #ifdef WITH_BREAKPOINT_SUPPORT
-    cpu.setBreakpoint(true);
+    cpu.clearBreakPoints();
+    cpu.setBreakpointAddress(0x0005, true);
 #endif
 
     cpu.reset();

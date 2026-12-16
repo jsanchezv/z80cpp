@@ -160,7 +160,7 @@ void Z80::reset() {
     halted = false;
     setIM(IntMode::IM0);
     lastFlagQ = false;
-    // prefixOpcode = 0x00;
+    prefixOpcode = 0x00;
 }
 
 // Rota a la izquierda el valor del argumento
@@ -562,7 +562,7 @@ void Z80::daa() {
 // POP
 uint16_t Z80::pop() {
     uint16_t word = Z80opsImpl->peek16(REG_SP);
-    REG_SP = REG_SP + 2;
+    REG_SP += 2;
     return word;
 }
 
@@ -872,25 +872,36 @@ void Z80::nmi() {
 
 void Z80::execute() {
 
-    if (!prefixOpcode) {
-        m_opCode = Z80opsImpl->fetchOpcode(REG_PC);
-        regR++;
+    m_opCode = Z80opsImpl->fetchOpcode(REG_PC);
+    regR++;
+
+    if (prefixOpcode == 0)
+    {
 
 #ifdef WITH_BREAKPOINT_SUPPORT
-    if (breakpointEnabled) {
-        m_opCode = Z80opsImpl->breakpoint(REG_PC, m_opCode);
-    }
+        if (brkAddr[REG_PC])
+        {
+            m_opCode = Z80opsImpl->breakpoint(REG_PC, m_opCode);
+        }
 #endif
 
-        if (halted)
-            return;
+        if (!halted) {
+            REG_PC++;
+            flagQ = pendingEI = false;
+            decodeOpcode(m_opCode);
+        }
 
-        REG_PC++;
-        flagQ = pendingEI = false;
-        decodeOpcode(m_opCode);
     } else {
-        decodeOpcode(prefixOpcode);
+        REG_PC++;
+        if (prefixOpcode == 0xDD) {
+            prefixOpcode = 0;
+            decodeDDFD(m_opCode, regIX);
+        } else {
+            prefixOpcode = 0;
+            decodeDDFD(m_opCode, regIY);
+        }
     }
+
 
     if (prefixOpcode)
         return;
@@ -898,9 +909,9 @@ void Z80::execute() {
     lastFlagQ = flagQ;
 
 #ifdef WITH_EXEC_DONE
-        if (execDone) {
-            Z80opsImpl->execDone();
-        }
+    if (execDone) {
+        Z80opsImpl->execDone();
+    }
 #endif
 
     // Primero se comprueba NMI
@@ -930,7 +941,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
         case 0x01:
         { /* LD BC,nn */
             REG_BC = Z80opsImpl->peek16(REG_PC);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x02:
@@ -1045,7 +1056,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
         case 0x11:
         { /* LD DE,nn */
             REG_DE = Z80opsImpl->peek16(REG_PC);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x12:
@@ -1157,7 +1168,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
         case 0x21:
         { /* LD HL,nn */
             REG_HL = Z80opsImpl->peek16(REG_PC);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x22:
@@ -1165,7 +1176,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
             REG_WZ = Z80opsImpl->peek16(REG_PC);
             Z80opsImpl->poke16(REG_WZ, regHL);
             REG_WZ++;
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x23:
@@ -1217,7 +1228,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
             REG_WZ = Z80opsImpl->peek16(REG_PC);
             REG_HL = Z80opsImpl->peek16(REG_WZ);
             REG_WZ++;
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x2B:
@@ -1264,15 +1275,16 @@ void Z80::decodeOpcode(uint8_t opCode) {
         case 0x31:
         { /* LD SP,nn */
             REG_SP = Z80opsImpl->peek16(REG_PC);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x32:
         { /* LD (nn),A */
             REG_WZ = Z80opsImpl->peek16(REG_PC);
-            Z80opsImpl->poke8(REG_WZ, regA);
-            REG_WZ = (regA << 8) | ((REG_WZ + 1) & 0xff);
-            REG_PC = REG_PC + 2;
+            Z80opsImpl->poke8(REG_WZ++, regA);
+            REG_W = regA;
+            //REG_WZ = (regA << 8) | ((REG_WZ + 1) & 0xff);
+            REG_PC += 2;
             break;
         }
         case 0x33:
@@ -1333,7 +1345,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
             REG_WZ = Z80opsImpl->peek16(REG_PC);
             regA = Z80opsImpl->peek8(REG_WZ);
             REG_WZ++;
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x3B:
@@ -2015,7 +2027,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0xC3:
@@ -2032,7 +2044,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0xC5:
@@ -2074,7 +2086,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0xCB:
@@ -2091,7 +2103,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0xCD:
@@ -2135,7 +2147,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0xD3:
@@ -2144,7 +2156,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
             REG_PC++;
             REG_WZ = regA << 8;
             Z80opsImpl->outPort(REG_WZ | work8, regA);
-            REG_WZ |= (work8 + 1);
+            REG_WZ |= (uint8_t) (work8 + 1);
             break;
         }
         case 0xD4:
@@ -2156,7 +2168,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0xD5:
@@ -2209,7 +2221,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0xDB:
@@ -2231,13 +2243,14 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0xDD:
         { /* Subconjunto de instrucciones */
             opCode = Z80opsImpl->fetchOpcode(REG_PC++);
             regR++;
+            lastFlagQ = false;
             decodeDDFD(opCode, regIX);
             break;
         }
@@ -2269,7 +2282,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         case 0xE3:
         { /* EX (SP),HL */
@@ -2292,7 +2305,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         case 0xE5: /* PUSH HL */
             Z80opsImpl->addressOnBus(getPairIR().word, 1);
@@ -2322,7 +2335,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         case 0xEB:
         { /* EX DE,HL */
@@ -2339,7 +2352,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         case 0xED: /*Subconjunto de instrucciones*/
             opCode = Z80opsImpl->fetchOpcode(REG_PC++);
@@ -2370,7 +2383,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         case 0xF3: /* DI */
             ffIFF1 = ffIFF2 = false;
@@ -2383,7 +2396,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         case 0xF5: /* PUSH AF */
             Z80opsImpl->addressOnBus(getPairIR().word, 1);
@@ -2414,7 +2427,7 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         case 0xFB: /* EI */
             ffIFF1 = ffIFF2 = true;
@@ -2428,11 +2441,12 @@ void Z80::decodeOpcode(uint8_t opCode) {
                 REG_PC = REG_WZ;
                 break;
             }
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         case 0xFD: /* Subconjunto de instrucciones */
             opCode = Z80opsImpl->fetchOpcode(REG_PC++);
             regR++;
+            lastFlagQ = false;
             decodeDDFD(opCode, regIY);
             break;
         case 0xFE: /* CP n */
@@ -3825,8 +3839,6 @@ void Z80::decodeCB() {
  * interrupciones entre cada prefijo.
  */
 void Z80::decodeDDFD(uint8_t opCode, RegisterPair& regIXY) {
-    prefixOpcode = 0;
-
     switch (opCode) {
         case 0x09:
         { /* ADD IX,BC */
@@ -3843,14 +3855,14 @@ void Z80::decodeDDFD(uint8_t opCode, RegisterPair& regIXY) {
         case 0x21:
         { /* LD IX,nn */
             regIXY.word = Z80opsImpl->peek16(REG_PC);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x22:
         { /* LD (nn),IX */
             REG_WZ = Z80opsImpl->peek16(REG_PC);
             Z80opsImpl->poke16(REG_WZ++, regIXY);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x23:
@@ -3885,7 +3897,7 @@ void Z80::decodeDDFD(uint8_t opCode, RegisterPair& regIXY) {
         { /* LD IX,(nn) */
             REG_WZ = Z80opsImpl->peek16(REG_PC);
             regIXY.word = Z80opsImpl->peek16(REG_WZ++);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x2B:
@@ -4367,7 +4379,9 @@ void Z80::decodeDDFD(uint8_t opCode, RegisterPair& regIXY) {
         }
         case 0xED:
         {
-            prefixOpcode = 0xED;
+            opCode = Z80opsImpl->fetchOpcode(REG_PC++);
+            regR++;
+            decodeED(opCode);
             break;
         }
         case 0xF9:
@@ -4377,10 +4391,8 @@ void Z80::decodeDDFD(uint8_t opCode, RegisterPair& regIXY) {
             break;
         }
         case 0xFD:
-        {
             prefixOpcode = 0xFD;
             break;
-        }
         default:
         {
             // Detrás de un DD/FD o varios en secuencia venía un código
@@ -4389,7 +4401,7 @@ void Z80::decodeDDFD(uint8_t opCode, RegisterPair& regIXY) {
             // Sin esto, además de emular mal, falla el test
             // ld <bcdexya>,<bcdexya> de ZEXALL.
 #ifdef WITH_BREAKPOINT_SUPPORT
-            if (breakpointEnabled && prefixOpcode == 0) {
+            if (brkAddr[REG_PC]) {
                 opCode = Z80opsImpl->breakpoint(REG_PC, opCode);
             }
 #endif
@@ -4896,7 +4908,6 @@ void Z80::decodeDDFDCB(uint8_t opCode, uint16_t address) {
 
 //Subconjunto de instrucciones 0xED
 void Z80::decodeED(uint8_t opCode) {
-    prefixOpcode = 0;
     switch (opCode) {
         case 0x40:
         { /* IN B,(C) */
@@ -4925,7 +4936,7 @@ void Z80::decodeED(uint8_t opCode) {
             REG_WZ = Z80opsImpl->peek16(REG_PC);
             Z80opsImpl->poke16(REG_WZ, regBC);
             REG_WZ++;
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x44:
@@ -5039,7 +5050,7 @@ void Z80::decodeED(uint8_t opCode) {
         { /* LD (nn),DE */
             REG_WZ = Z80opsImpl->peek16(REG_PC);
             Z80opsImpl->poke16(REG_WZ++, regDE);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x56:
@@ -5083,7 +5094,7 @@ void Z80::decodeED(uint8_t opCode) {
         { /* LD DE,(nn) */
             REG_WZ = Z80opsImpl->peek16(REG_PC);
             REG_DE = Z80opsImpl->peek16(REG_WZ++);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x5E:
@@ -5127,7 +5138,7 @@ void Z80::decodeED(uint8_t opCode) {
         { /* LD (nn),HL */
             REG_WZ = Z80opsImpl->peek16(REG_PC);
             Z80opsImpl->poke16(REG_WZ++, regHL);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x67:
@@ -5172,7 +5183,7 @@ void Z80::decodeED(uint8_t opCode) {
         { /* LD HL,(nn) */
             REG_WZ = Z80opsImpl->peek16(REG_PC);
             REG_HL = Z80opsImpl->peek16(REG_WZ++);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x6F:
@@ -5217,7 +5228,7 @@ void Z80::decodeED(uint8_t opCode) {
         { /* LD (nn),SP */
             REG_WZ = Z80opsImpl->peek16(REG_PC);
             Z80opsImpl->poke16(REG_WZ++, regSP);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0x78:
@@ -5244,7 +5255,7 @@ void Z80::decodeED(uint8_t opCode) {
         { /* LD SP,(nn) */
             REG_WZ = Z80opsImpl->peek16(REG_PC);
             REG_SP = Z80opsImpl->peek16(REG_WZ++);
-            REG_PC = REG_PC + 2;
+            REG_PC += 2;
             break;
         }
         case 0xA0:
@@ -5291,7 +5302,7 @@ void Z80::decodeED(uint8_t opCode) {
         { /* LDIR */
             ldi();
             if (REG_BC != 0) {
-                REG_PC = REG_PC - 2;
+                REG_PC -= 2;
                 REG_WZ = REG_PC + 1;
                 Z80opsImpl->addressOnBus(REG_DE - 1, 5);
                 sz5h3pnFlags &= ~FLAG_53_MASK;
@@ -5304,7 +5315,7 @@ void Z80::decodeED(uint8_t opCode) {
             cpi();
             if ((sz5h3pnFlags & PARITY_MASK) == PARITY_MASK
                     && (sz5h3pnFlags & ZERO_MASK) == 0) {
-                REG_PC = REG_PC - 2;
+                REG_PC -= 2;
                 REG_WZ = REG_PC + 1;
                 Z80opsImpl->addressOnBus(REG_HL - 1, 5);
                 sz5h3pnFlags &= ~FLAG_53_MASK;
@@ -5316,7 +5327,7 @@ void Z80::decodeED(uint8_t opCode) {
         { /* INIR */
             ini();
             if (REG_B != 0) {
-                REG_PC = REG_PC - 2;
+                REG_PC -= 2;
                 REG_WZ = REG_PC + 1;
                 Z80opsImpl->addressOnBus(REG_HL - 1, 5);
                 adjustINxROUTxRFlags();
@@ -5327,7 +5338,7 @@ void Z80::decodeED(uint8_t opCode) {
         { /* OTIR */
             outi();
             if (REG_B != 0) {
-                REG_PC = REG_PC - 2;
+                REG_PC -= 2;
                 REG_WZ = REG_PC + 1;
                 Z80opsImpl->addressOnBus(REG_BC, 5);
                 adjustINxROUTxRFlags();
@@ -5338,7 +5349,7 @@ void Z80::decodeED(uint8_t opCode) {
         { /* LDDR */
             ldd();
             if (REG_BC != 0) {
-                REG_PC = REG_PC - 2;
+                REG_PC -= 2;
                 REG_WZ = REG_PC + 1;
                 Z80opsImpl->addressOnBus(REG_DE + 1, 5);
                 sz5h3pnFlags &= ~FLAG_53_MASK;
@@ -5351,7 +5362,7 @@ void Z80::decodeED(uint8_t opCode) {
             cpd();
             if ((sz5h3pnFlags & PARITY_MASK) == PARITY_MASK
                     && (sz5h3pnFlags & ZERO_MASK) == 0) {
-                REG_PC = REG_PC - 2;
+                REG_PC -= 2;
                 REG_WZ = REG_PC + 1;
                 Z80opsImpl->addressOnBus(REG_HL + 1, 5);
                 sz5h3pnFlags &= ~FLAG_53_MASK;
@@ -5363,7 +5374,7 @@ void Z80::decodeED(uint8_t opCode) {
         { /* INDR */
             ind();
             if (REG_B != 0) {
-                REG_PC = REG_PC - 2;
+                REG_PC -= 2;
                 REG_WZ = REG_PC + 1;
                 Z80opsImpl->addressOnBus(REG_HL + 1, 5);
                 adjustINxROUTxRFlags();
@@ -5374,24 +5385,11 @@ void Z80::decodeED(uint8_t opCode) {
         { /* OTDR */
             outd();
             if (REG_B != 0) {
-                REG_PC = REG_PC - 2;
+                REG_PC -= 2;
                 REG_WZ = REG_PC + 1;
                 Z80opsImpl->addressOnBus(REG_BC, 5);
                 adjustINxROUTxRFlags();
             }
-            break;
-        }
-        case 0xDD:
-            prefixOpcode = 0xDD;
-            break;
-        case 0xED:
-            prefixOpcode = 0xED;
-            break;
-        case 0xFD:
-            prefixOpcode = 0xFD;
-            break;
-        default:
-        {
             break;
         }
     }

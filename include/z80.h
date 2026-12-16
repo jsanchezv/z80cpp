@@ -11,6 +11,9 @@
 #define Z80CPP_H
 
 #include <cstdint>
+#ifdef WITH_BREAKPOINT_SUPPORT
+#include <bitset>
+#endif
 
 /* Union allowing a register pair to be accessed as bytes or as a word */
 typedef union {
@@ -202,11 +205,6 @@ private:
     uint8_t sz53n_subTable[256] = {};
     uint8_t sz53pn_subTable[256] = {};
 
-    // Un true en una dirección indica que se debe notificar que se va a
-    // ejecutar la instrucción que está en esa direción.
-#ifdef WITH_BREAKPOINT_SUPPORT
-    bool breakpointEnabled {false};
-#endif
     void copyToRegister(uint8_t opCode, uint8_t value);
     void adjustINxROUTxRFlags(void);
 
@@ -382,9 +380,15 @@ public:
     // Execute one instruction
     void execute();
 
+// Un true en una dirección indica que se debe notificar que se va a
+// ejecutar la instrucción que está en esa direción.
 #ifdef WITH_BREAKPOINT_SUPPORT
-    bool isBreakpoint() { return breakpointEnabled; }
-    void setBreakpoint(bool state) { breakpointEnabled = state; }
+private:
+    std::bitset<65536> brkAddr;
+public:
+    void setBreakpointAddress(uint16_t addr, bool state) { brkAddr[addr] = state; }
+    bool isBreakpointAddress(uint16_t addr) const { return brkAddr[addr]; }
+    void clearBreakPoints() { brkAddr.reset(); }
 #endif
 
 #ifdef WITH_EXEC_DONE

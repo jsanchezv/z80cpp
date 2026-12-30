@@ -1,5 +1,12 @@
-build*/
-cmake-build*/
-.vscode/
+# Editor and OS files
+.cache/
 .idea/
-example/z80sim
+.vscode/
+.DS_Store
+
+# Build directories
+build*/
+
+# Test ROMs
+tests/roms/*
+tests/roms/*.tap

@@ -108,6 +108,36 @@ add_test(
   COMMAND $<TARGET_FILE:z80_scf_ccf_flag_preservation_test>
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
+# Verifica los no documentados del registro escondido WZ tras LD (nn),A, OUT (n),A y LD A,(nn).
+add_executable(z80_memptr_wz_quirk_test z80_memptr_wz_quirk_test.cpp)
+target_compile_features(z80_memptr_wz_quirk_test PRIVATE cxx_std_17)
+
+if(TARGET z80cpp-static)
+  target_link_libraries(z80_memptr_wz_quirk_test PRIVATE z80cpp::z80cpp-static)
+elseif(TARGET z80cpp)
+  target_link_libraries(z80_memptr_wz_quirk_test PRIVATE z80cpp::z80cpp)
+endif()
+
+add_test(
+  NAME z80_memptr_wz_quirk_test
+  COMMAND $<TARGET_FILE:z80_memptr_wz_quirk_test>
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
+# Verifica el encadenado DD/FD, el ED final tras prefijo y el reinicio de Q al entrar en DD/FD.
+add_executable(z80_prefix_ed_flagq_quirk_test z80_prefix_ed_flagq_quirk_test.cpp)
+target_compile_features(z80_prefix_ed_flagq_quirk_test PRIVATE cxx_std_17)
+
+if(TARGET z80cpp-static)
+  target_link_libraries(z80_prefix_ed_flagq_quirk_test PRIVATE z80cpp::z80cpp-static)
+elseif(TARGET z80cpp)
+  target_link_libraries(z80_prefix_ed_flagq_quirk_test PRIVATE z80cpp::z80cpp)
+endif()
+
+add_test(
+  NAME z80_prefix_ed_flagq_quirk_test
+  COMMAND $<TARGET_FILE:z80_prefix_ed_flagq_quirk_test>
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
 # Comprueba el flag P/V de LD A,I/R cuando un Z80 NMOS acepta una INT.
 add_executable(z80_ld_a_ir_interrupt_pv_test z80_ld_a_ir_interrupt_pv_test.cpp)
 target_compile_features(z80_ld_a_ir_interrupt_pv_test PRIVATE cxx_std_17)
@@ -123,7 +153,7 @@ add_test(
   COMMAND $<TARGET_FILE:z80_ld_a_ir_interrupt_pv_test>
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
-# Comprueba que execute() cede el control ante una cadena ilimitada de prefijos DD.
+# Comprueba que execute() procesa un solo prefijo DD por llamada.
 add_executable(z80_unbounded_prefix_chain_yield_test z80_unbounded_prefix_chain_yield_test.cpp)
 target_compile_features(z80_unbounded_prefix_chain_yield_test PRIVATE cxx_std_17)
 

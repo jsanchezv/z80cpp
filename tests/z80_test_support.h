@@ -4,16 +4,11 @@
 #include "../include/z80_bus_interface.h"
 #include <array>
 #include <cstdint>
-#include <exception>
 #include <iostream>
 #include <string>
 #include <string_view>
 
 namespace z80_test_support {
-
-// Señal de control lanzada por el bus de prueba cuando una ejecución supera el
-// límite configurado de obtenciones; permite detectar el bloqueo sin colgar CTest.
-struct PrefixFetchLimit : std::exception {};
 
 // Bus mínimo compartido por estas pruebas: ofrece 64 KiB de RAM, acceso a
 // opcode/datos y el estado de INT. Los demás callbacks se implementan como
@@ -24,20 +19,14 @@ class TestBus : public Z80BusInterface<TestBus> {
     std::array<uint8_t, 0x10000> ram{};
     bool intActive{false};
     uint32_t opcodeFetches{0};
-    uint32_t opcodeFetchLimit{0};
 
     TestBus() : cpu(*this) {
         cpu.reset();
     }
 
-    // Cuenta las lecturas M1; el límite opcional convierte una cadena de
-    // prefijos que no termina en una excepción controlada por la prueba.
+    // Cuenta las lecturas M1 para verificar el límite por llamada a execute().
     uint8_t fetchOpcodeImpl(uint16_t address) {
         ++opcodeFetches;
-        // La excepción evita que una cadena ilimitada cuelgue la suite.
-        if (opcodeFetchLimit != 0 && opcodeFetches == opcodeFetchLimit) {
-            throw PrefixFetchLimit{};
-        }
         return ram[address];
     }
 

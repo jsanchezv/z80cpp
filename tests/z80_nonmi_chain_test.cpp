@@ -4,18 +4,17 @@
 // nonmi.tap (un test para el ZX Spectrum +2A/+3) salta a una región de RAM
 // rellena de 0xFD y ejecuta una cadena larga de prefijos FD encadenados
 // (FD FD FD ...). En el núcleo z80cpp, decodeDDFD re-arma prefixOpcode=0xFD
-// ante cada prefijo anidado, de modo que el bucle while(true) de execute()
-// seguiría re-obteniendo prefijos 0xFD indefinidamente.
+// ante cada prefijo anidado; execute() conserva ese estado y devuelve el control
+// para que la llamada siguiente obtenga el byte posterior.
 //
-// El muestreo de NMI/INT se hace al FINAL de execute() (tras el bucle de
-// prefijos). Esta prueba verifica que, tras una cadena de prefijos FD
-// encadenados, el núcleo alcanza ese punto de muestreo y sirve la NMI
-// (PC -> 0x0066) y la INT (PC -> 0x0038), es decir, que no se queda
-// encadenando prefijos para siempre sin atender las interrupciones.
+// Mientras el prefijo siga pendiente no se muestrea NMI/INT. Esta prueba
+// verifica que, cuando el NOP inyectado completa la instrucción, el núcleo
+// llega al punto de muestreo y sirve la NMI (PC -> 0x0066) o la INT (PC ->
+// 0x0038), sin atenderlas a mitad de la instrucción prefijada.
 //
 // Para que la prueba termine, la interfaz de bus acota la cadena: tras un
-// presupuesto de obtenciones de opcode, inyecta un NOP (0x00) que termina la
-// cadena de prefijos y permite que execute() regrese a su punto de muestreo.
+// presupuesto de obtenciones de opcode, inyecta un NOP (0x00) que completa la
+// instrucción prefijada y permite muestrear las interrupciones.
 
 #include "../include/z80.h"
 #include "../include/z80_bus_interface.h"
@@ -110,9 +109,9 @@ class NonmiChainSim : public Z80BusInterface<NonmiChainSim> {
 };
 
 // Reanuda la instrucción prefijada hasta completar la cadena; cada llamada a
-// execute() procesa como máximo un bloque de prefijos y conserva el resto.
+// execute() procesa un prefijo y conserva el resto.
 void executeUntilPrefixCompletes(NonmiChainSim& sim) {
-    constexpr uint64_t maxPrefixExecutions = (4096 / 16) + 2;
+    const uint64_t maxPrefixExecutions = sim.fetchBudget + 2;
     for (uint64_t execution = 0; execution < maxPrefixExecutions; ++execution) {
         sim.cpu.execute();
         if (!sim.cpu.isPrefixPending()) {

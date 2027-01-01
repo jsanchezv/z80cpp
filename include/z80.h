@@ -1634,9 +1634,6 @@ template <typename TBusInterface> void Z80<TBusInterface>::nmi() {
 }
 
 template <typename TBusInterface> void Z80<TBusInterface>::execute() {
-    // Break up pathological prefix runs without completing the instruction or
-    // sampling interrupts; the stored prefix resumes on the next call.
-    constexpr uint8_t maxPrefixBytesPerExecute = 16;
     prefixOpcode = 0;
 
     if (halted) {
@@ -1651,58 +1648,46 @@ template <typename TBusInterface> void Z80<TBusInterface>::execute() {
 #endif
     } else {
         uint8_t currentPrefix = pendingPrefix;
-        uint8_t prefixBytesThisExecute = 0;
-        bool firstByteOfInstruction = currentPrefix == 0;
-
-        while (true) {
-            m_opCode = m_busInterface.fetchOpcode(REG_PC);
-            regR++;
+        m_opCode = m_busInterface.fetchOpcode(REG_PC);
+        regR++;
 
 #ifdef WITH_BREAKPOINT_SUPPORT
-            if (currentPrefix == 0 && brkAddr[REG_PC]) {
-                m_opCode = m_busInterface.breakpoint(REG_PC, m_opCode);
-            }
+        if (currentPrefix == 0 && brkAddr[REG_PC]) {
+            m_opCode = m_busInterface.breakpoint(REG_PC, m_opCode);
+        }
 #endif
 
-            REG_PC++;
+        REG_PC++;
 
-            if (firstByteOfInstruction && currentPrefix == 0) {
-                flagQ = false;
-                pendingEI = false;
-                instructionIsLdAIR = false;
-            }
-
-            // las instrucciones ED directamente, sin pasar por prefixOpcode
-            // 0xED no llega aquí: decodeOpcode y decodeDDFD decodifican
-            switch (currentPrefix) {
-                case 0x00:
-                    decodeOpcode(m_opCode);
-                    break;
-                case 0xDD:
-                    decodeDDFD(m_opCode, regIX);
-                    break;
-                case 0xFD:
-                    decodeDDFD(m_opCode, regIY);
-                    break;
-                case 0xED:
-                default:
-                    return;
-            }
-
-            if (Z80_UNLIKELY(prefixOpcode != 0)) {
-                currentPrefix = prefixOpcode;
-                prefixOpcode = 0;
-                firstByteOfInstruction = false;
-                pendingPrefix = currentPrefix;
-                if (++prefixBytesThisExecute >= maxPrefixBytesPerExecute) {
-                    return;
-                }
-                continue;
-            }
-
-            pendingPrefix = 0;
-            break;
+        if (currentPrefix == 0) {
+            flagQ = false;
+            pendingEI = false;
+            instructionIsLdAIR = false;
         }
+
+        // las instrucciones ED directamente, sin pasar por prefixOpcode
+        // 0xED no llega aquí: decodeOpcode y decodeDDFD decodifican
+        switch (currentPrefix) {
+            case 0x00:
+                decodeOpcode(m_opCode);
+                break;
+            case 0xDD:
+                decodeDDFD(m_opCode, regIX);
+                break;
+            case 0xFD:
+                decodeDDFD(m_opCode, regIY);
+                break;
+            case 0xED:
+            default:
+                return;
+        }
+
+        if (Z80_UNLIKELY(prefixOpcode != 0)) {
+            pendingPrefix = prefixOpcode;
+            return;
+        }
+
+        pendingPrefix = 0;
 
         lastFlagQ = flagQ;
 
@@ -2845,10 +2830,8 @@ template <typename TBusInterface> void Z80<TBusInterface>::decodeOpcode(uint8_t 
             break;
         }
         case 0xDD: /* Subconjunto de instrucciones */
-            opCode = m_busInterface.fetchOpcode(REG_PC++);
-            regR++;
+            prefixOpcode = 0xDD;
             lastFlagQ = false;
-            decodeDDFD(opCode, regIX);
             break;
 
         case 0xDE: /* SBC A,n */
@@ -3039,10 +3022,8 @@ template <typename TBusInterface> void Z80<TBusInterface>::decodeOpcode(uint8_t 
             REG_PC += 2;
             break;
         case 0xFD: /* Subconjunto de instrucciones */
-            opCode = m_busInterface.fetchOpcode(REG_PC++);
-            regR++;
+            prefixOpcode = 0xFD;
             lastFlagQ = false;
-            decodeDDFD(opCode, regIY);
             break;
         case 0xFE: /* CP n */
             cp(m_busInterface.peek8(REG_PC));

@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <iostream>
 #include <string>
-#include <string_view>
 
 namespace z80_test_support {
 
@@ -19,6 +18,10 @@ class TestBus : public Z80BusInterface<TestBus> {
     std::array<uint8_t, 0x10000> ram{};
     bool intActive{false};
     uint32_t opcodeFetches{0};
+#ifdef WITH_BREAKPOINT_SUPPORT
+    uint32_t breakpointCalls{0};
+    uint16_t lastBreakpointAddress{0};
+#endif
 
     TestBus() : cpu(*this) {
         cpu.reset();
@@ -29,6 +32,14 @@ class TestBus : public Z80BusInterface<TestBus> {
         ++opcodeFetches;
         return ram[address];
     }
+
+#ifdef WITH_BREAKPOINT_SUPPORT
+    uint8_t breakpointImpl(uint16_t address, uint8_t opcode) {
+        ++breakpointCalls;
+        lastBreakpointAddress = address;
+        return opcode;
+    }
+#endif
 
     uint8_t peek8Impl(uint16_t address) {
         return ram[address];
@@ -48,20 +59,20 @@ class TestBus : public Z80BusInterface<TestBus> {
         ram[static_cast<uint16_t>(address + 1)] = word.byte8.hi;
     }
 
-    static uint8_t inPortImpl([[maybe_unused]] uint16_t port) {
+    static uint8_t inPortImpl(uint16_t /*port*/) {
         return 0xff;
     }
 
-    static void outPortImpl([[maybe_unused]] uint16_t port, [[maybe_unused]] uint8_t value) {
+    static void outPortImpl(uint16_t /*port*/, uint8_t /*value*/) {
     }
 
-    static void addressOnBusImpl([[maybe_unused]] uint16_t address, [[maybe_unused]] int32_t wstates) {
+    static void addressOnBusImpl(uint16_t /*address*/, int32_t /*wstates*/) {
     }
 
-    static void interruptHandlingTimeImpl([[maybe_unused]] int32_t wstates) {
+    static void interruptHandlingTimeImpl(int32_t /*wstates*/) {
     }
 
-    [[nodiscard]] bool isActiveINTImpl() const {
+    bool isActiveINTImpl() const {
         return intActive;
     }
 };
@@ -96,7 +107,7 @@ inline void expect(TestResults& results, bool condition, const std::string& mess
 
 // Imprime el resumen del ejecutable y devuelve fallo si alguna aserción no se
 // cumplió, de modo que CTest detecte el fallo mediante el código de salida.
-inline int reportResults(std::string_view testName, const TestResults& results) {
+inline int reportResults(const std::string& testName, const TestResults& results) {
     std::cout << testName << ": " << results.checks - results.failures << "/" << results.checks << " checks passed"
               << std::endl;
     return results.failures == 0 ? 0 : 1;

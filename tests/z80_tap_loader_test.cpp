@@ -3,9 +3,10 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
-#include <filesystem>
+#include <cstdio>
 #include <fstream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace {
@@ -17,26 +18,25 @@ class TapFixtures {
   public:
     TapFixtures() {
         const auto suffix = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-        validTap = std::filesystem::current_path() / ("z80_tap_loader_" + suffix + ".tap");
-        truncatedLengthTap = std::filesystem::current_path() / ("z80_tap_loader_truncated_length_" + suffix + ".tap");
-        truncatedBlockTap = std::filesystem::current_path() / ("z80_tap_loader_truncated_block_" + suffix + ".tap");
+        validTap = "z80_tap_loader_" + suffix + ".tap";
+        truncatedLengthTap = "z80_tap_loader_truncated_length_" + suffix + ".tap";
+        truncatedBlockTap = "z80_tap_loader_truncated_block_" + suffix + ".tap";
     }
 
-    TapFixtures(const TapFixtures&) = delete;
-    TapFixtures& operator=(const TapFixtures&) = delete;
-    TapFixtures(TapFixtures&&) = delete;
-    TapFixtures& operator=(TapFixtures&&) = delete;
+    TapFixtures(const TapFixtures& /*other*/) = delete;
+    TapFixtures& operator=(const TapFixtures& /*other*/) = delete;
+    TapFixtures(TapFixtures&& /*other*/) = delete;
+    TapFixtures& operator=(TapFixtures&& /*other*/) = delete;
 
     ~TapFixtures() {
-        std::error_code error;
-        std::filesystem::remove(validTap, error);
-        std::filesystem::remove(truncatedLengthTap, error);
-        std::filesystem::remove(truncatedBlockTap, error);
+        std::remove(validTap.c_str());
+        std::remove(truncatedLengthTap.c_str());
+        std::remove(truncatedBlockTap.c_str());
     }
 
-    std::filesystem::path validTap;
-    std::filesystem::path truncatedLengthTap;
-    std::filesystem::path truncatedBlockTap;
+    std::string validTap;
+    std::string truncatedLengthTap;
+    std::string truncatedBlockTap;
 };
 
 void writeBlock(std::ofstream& output, const std::vector<uint8_t>& block) {
@@ -49,7 +49,7 @@ void writeBlock(std::ofstream& output, const std::vector<uint8_t>& block) {
     output.write(reinterpret_cast<const char*>(block.data()), static_cast<std::streamsize>(block.size()));
 }
 
-void writeValidTap(const std::filesystem::path& path) {
+void writeValidTap(const std::string& path) {
     std::vector<uint8_t> header(19, 0);
     header[1] = 0x03;
     header[12] = 0x04;
@@ -68,7 +68,7 @@ void writeValidTap(const std::filesystem::path& path) {
     }
 }
 
-void writeBytes(const std::filesystem::path& path, const std::vector<uint8_t>& bytes) {
+void writeBytes(const std::string& path, const std::vector<uint8_t>& bytes) {
     std::ofstream output(path, std::ios::binary);
     if (!output.is_open()) {
         throw std::runtime_error("Unable to create a malformed TAP test fixture");
@@ -79,7 +79,7 @@ void writeBytes(const std::filesystem::path& path, const std::vector<uint8_t>& b
     }
 }
 
-bool loaderRejects(const std::filesystem::path& path) {
+bool loaderRejects(const std::string& path) {
     BenchmarkConfig config;
     try {
         static_cast<void>(z80_tap::loadGameFromTap(path, config));
@@ -113,7 +113,7 @@ int main() {
         expect(results, config.load_address == 0x1234, "The code load address is decoded as little-endian");
         expect(results, config.code == std::vector<uint8_t>({0x00, 0x76}),
                "The code payload excludes flag and checksum");
-        expect(results, config.name == fixtures.validTap.stem().string(),
+        expect(results, config.name == fixtures.validTap.substr(0, fixtures.validTap.size() - 4),
                "The benchmark name comes from the TAP filename");
         expect(results, loaderRejects(fixtures.truncatedLengthTap), "A partial TAP block length is rejected");
         expect(results, loaderRejects(fixtures.truncatedBlockTap), "A partial TAP block payload is rejected");

@@ -45,24 +45,24 @@ class CustomVectorBus : public Z80BusInterface<CustomVectorBus> {
         ram[static_cast<uint16_t>(address + 1)] = word.byte8.hi;
     }
 
-    static uint8_t inPortImpl([[maybe_unused]] uint16_t port) {
+    static uint8_t inPortImpl(uint16_t /*port*/) {
         return 0xff;
     }
 
-    static void outPortImpl([[maybe_unused]] uint16_t port, [[maybe_unused]] uint8_t value) {
+    static void outPortImpl(uint16_t /*port*/, uint8_t /*value*/) {
     }
 
-    static void addressOnBusImpl([[maybe_unused]] uint16_t address, [[maybe_unused]] int32_t wstates) {
+    static void addressOnBusImpl(uint16_t /*address*/, int32_t /*wstates*/) {
     }
 
-    static void interruptHandlingTimeImpl([[maybe_unused]] int32_t wstates) {
+    static void interruptHandlingTimeImpl(int32_t /*wstates*/) {
     }
 
-    [[nodiscard]] bool isActiveINTImpl() const {
+    bool isActiveINTImpl() const {
         return intActive;
     }
 
-    [[nodiscard]] uint8_t interruptVectorImpl() const {
+    uint8_t interruptVectorImpl() const {
         return vectorByte;
     }
 };

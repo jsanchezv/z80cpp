@@ -97,12 +97,12 @@ class NonmiChainSim : public Z80BusInterface<NonmiChainSim> {
         tstates += wstates;
     }
 
-    [[nodiscard]] bool isActiveINTImpl() const {
+    bool isActiveINTImpl() const {
         return intActive;
     }
 
 #ifdef WITH_BREAKPOINT_SUPPORT
-    uint8_t breakpointImpl(uint16_t, uint8_t opcode) {
+    uint8_t breakpointImpl(uint16_t /*address*/, uint8_t opcode) {
         return opcode;
     }
 #endif
@@ -183,18 +183,18 @@ void testINTServicedAfterChainedFDRun(TestResults& results) {
 
 int main() {
     TestResults results;
-    std::cout << "========================================" << std::endl;
-    std::cout << "Z80 Nonmi-Style Chained FD / NMI-INT Test Suite" << std::endl;
-    std::cout << "========================================" << std::endl;
-    std::cout << std::endl;
-
     try {
+        std::cout << "========================================" << std::endl;
+        std::cout << "Z80 Nonmi-Style Chained FD / NMI-INT Test Suite" << std::endl;
+        std::cout << "========================================" << std::endl;
+        std::cout << std::endl;
+
         testNMIServicedAfterChainedFDRun(results);
         testINTServicedAfterChainedFDRun(results);
+
+        return z80_test_support::reportResults("Nonmi-style chained FD / NMI-INT tests", results);
     } catch (const std::exception& e) {
         std::cerr << "Exception: " << e.what() << std::endl;
         return 1;
     }
-
-    return z80_test_support::reportResults("Nonmi-style chained FD / NMI-INT tests", results);
 }

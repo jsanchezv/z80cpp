@@ -84,7 +84,7 @@ class PrefixChainSim : public Z80BusInterface<PrefixChainSim> {
     }
 
 #ifdef WITH_BREAKPOINT_SUPPORT
-    uint8_t breakpointImpl(uint16_t, uint8_t opcode) {
+    uint8_t breakpointImpl(uint16_t /*address*/, uint8_t opcode) {
         return opcode;
     }
 #endif
@@ -201,19 +201,19 @@ void testChainedPrefixMemoryAccess(TestResults& results) {
 
 int main() {
     TestResults results;
-    std::cout << "========================================" << std::endl;
-    std::cout << "Z80 Chained DD/FD Prefix Test Suite" << std::endl;
-    std::cout << "========================================" << std::endl;
-    std::cout << std::endl;
-
     try {
+        std::cout << "========================================" << std::endl;
+        std::cout << "Z80 Chained DD/FD Prefix Test Suite" << std::endl;
+        std::cout << "========================================" << std::endl;
+        std::cout << std::endl;
+
         testRegisterSelection(results);
         testRefreshCounter(results);
         testChainedPrefixMemoryAccess(results);
+
+        return z80_test_support::reportResults("Chained DD/FD prefix tests", results);
     } catch (const std::exception& e) {
         std::cerr << "Exception: " << e.what() << std::endl;
         return 1;
     }
-
-    return z80_test_support::reportResults("Chained DD/FD prefix tests", results);
 }

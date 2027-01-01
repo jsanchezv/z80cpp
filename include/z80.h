@@ -4,13 +4,15 @@
 //... GPL 3
 //... v1.0.0 (13/02/2017)
 //    quick & dirty conversion by dddddd (AKA deesix)
+//
+// Copyright (c) 2017-2027 Jose Luis Sanchez
+// Copyright (c) 2020-2027 Jose Hernandez
 
-//... compile with $ g++ -m32 -std=c++17
+//... compile with $ g++ -m32 -std=c++14
 //... put the zen*bin files in the same directory.
 #ifndef Z80_HPP
 #define Z80_HPP
 
-#include <array>
 #include <cstdint>
 #ifdef WITH_BREAKPOINT_SUPPORT
 #    include <bitset>
@@ -19,10 +21,10 @@
 #include "z80_types.h"
 
 struct alignas(64) FlagTables {
-    alignas(64) std::array<uint8_t, 256> sz53n_add;
-    alignas(64) std::array<uint8_t, 256> sz53pn_add;
-    alignas(64) std::array<uint8_t, 256> sz53n_sub;
-    alignas(64) std::array<uint8_t, 256> sz53pn_sub;
+    alignas(64) uint8_t sz53n_add[256];  // NOLINT(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
+    alignas(64) uint8_t sz53pn_add[256]; // NOLINT(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
+    alignas(64) uint8_t sz53n_sub[256];  // NOLINT(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
+    alignas(64) uint8_t sz53pn_sub[256]; // NOLINT(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
 };
 
 // Build flag lookup tables at compile time
@@ -67,11 +69,14 @@ constexpr FlagTables makeFlagTables() {
     return tables;
 }
 
-// Pre-computed flag tables, initialized at compile time
-inline constexpr FlagTables kFlagTables = makeFlagTables();
-
+// Tablas de flags precalculadas e inicializadas en tiempo de compilación. Un
+// static local a la función mantiene una única instancia compartida; como el
+// inicializador es una expresión constante, se inicializa en tiempo de
+// compilación (sin coste en tiempo de ejecución). Esto evita la variable
+// inline de C++17 y mantiene la compatibilidad de la cabecera con C++14.
 inline const FlagTables& getFlagTables() {
-    return kFlagTables;
+    static const FlagTables tables = makeFlagTables();
+    return tables;
 }
 
 #include "z80_bus_interface.h"
@@ -123,10 +128,10 @@ inline const FlagTables& getFlagTables() {
 
 template <typename TBusInterface> class Z80 {
   public:
-    Z80(const Z80&) = delete;
-    Z80& operator=(const Z80&) = delete;
-    Z80(Z80&&) = delete;
-    Z80& operator=(Z80&&) = delete;
+    Z80(const Z80& /*other*/) = delete;
+    Z80& operator=(const Z80& /*other*/) = delete;
+    Z80(Z80&& /*other*/) = delete;
+    Z80& operator=(Z80&& /*other*/) = delete;
 
     // Modos de interrupción
     enum class IntMode : uint8_t { IM0, IM1, IM2 };
@@ -240,7 +245,7 @@ template <typename TBusInterface> class Z80 {
 
     RegisterPair memptr{};
     // I and R registers
-    [[nodiscard]] inline RegisterPair getPairIR() const;
+    Z80_NODISCARD inline RegisterPair getPairIR() const;
 
     /* Algunos flags se precalculan para un tratamiento más rápido
      * Concretamente, SIGN, ZERO, los bits 3, 5, PARITY y ADDSUB:
@@ -253,10 +258,10 @@ template <typename TBusInterface> class Z80 {
      * decreto. Si lo ponen a 1 por el mismo método basta con hacer un OR con
      * la máscara correspondiente.
      */
-    const std::array<uint8_t, 256>& sz53n_addTable;
-    const std::array<uint8_t, 256>& sz53pn_addTable;
-    const std::array<uint8_t, 256>& sz53n_subTable;
-    const std::array<uint8_t, 256>& sz53pn_subTable;
+    const uint8_t (&sz53n_addTable)[256];  // NOLINT(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
+    const uint8_t (&sz53pn_addTable)[256]; // NOLINT(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
+    const uint8_t (&sz53n_subTable)[256];  // NOLINT(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
+    const uint8_t (&sz53pn_subTable)[256]; // NOLINT(cppcoreguidelines-avoid-c-arrays, modernize-avoid-c-arrays)
 
     void copyToRegister(uint8_t opCode, uint8_t value);
     void adjustINxROUTxRFlags();
@@ -268,7 +273,7 @@ template <typename TBusInterface> class Z80 {
 
     // Acceso a registros de 8 bits
     // Access to 8-bit registers
-    [[nodiscard]] uint8_t getRegA() const {
+    Z80_NODISCARD uint8_t getRegA() const {
         return regA;
     }
 
@@ -276,7 +281,7 @@ template <typename TBusInterface> class Z80 {
         regA = value;
     }
 
-    [[nodiscard]] uint8_t getRegB() const {
+    Z80_NODISCARD uint8_t getRegB() const {
         return REG_B;
     }
 
@@ -284,7 +289,7 @@ template <typename TBusInterface> class Z80 {
         REG_B = value;
     }
 
-    [[nodiscard]] uint8_t getRegC() const {
+    Z80_NODISCARD uint8_t getRegC() const {
         return REG_C;
     }
 
@@ -292,7 +297,7 @@ template <typename TBusInterface> class Z80 {
         REG_C = value;
     }
 
-    [[nodiscard]] uint8_t getRegD() const {
+    Z80_NODISCARD uint8_t getRegD() const {
         return REG_D;
     }
 
@@ -300,7 +305,7 @@ template <typename TBusInterface> class Z80 {
         REG_D = value;
     }
 
-    [[nodiscard]] uint8_t getRegE() const {
+    Z80_NODISCARD uint8_t getRegE() const {
         return REG_E;
     }
 
@@ -308,7 +313,7 @@ template <typename TBusInterface> class Z80 {
         REG_E = value;
     }
 
-    [[nodiscard]] uint8_t getRegH() const {
+    Z80_NODISCARD uint8_t getRegH() const {
         return REG_H;
     }
 
@@ -316,7 +321,7 @@ template <typename TBusInterface> class Z80 {
         REG_H = value;
     }
 
-    [[nodiscard]] uint8_t getRegL() const {
+    Z80_NODISCARD uint8_t getRegL() const {
         return REG_L;
     }
 
@@ -326,7 +331,7 @@ template <typename TBusInterface> class Z80 {
 
     // Acceso a registros alternativos de 8 bits
     // Access to alternate 8-bit registers
-    [[nodiscard]] uint8_t getRegAx() const {
+    Z80_NODISCARD uint8_t getRegAx() const {
         return REG_Ax;
     }
 
@@ -334,7 +339,7 @@ template <typename TBusInterface> class Z80 {
         REG_Ax = value;
     }
 
-    [[nodiscard]] uint8_t getRegFx() const {
+    Z80_NODISCARD uint8_t getRegFx() const {
         return REG_Fx;
     }
 
@@ -342,7 +347,7 @@ template <typename TBusInterface> class Z80 {
         REG_Fx = value;
     }
 
-    [[nodiscard]] uint8_t getRegBx() const {
+    Z80_NODISCARD uint8_t getRegBx() const {
         return REG_Bx;
     }
 
@@ -350,7 +355,7 @@ template <typename TBusInterface> class Z80 {
         REG_Bx = value;
     }
 
-    [[nodiscard]] uint8_t getRegCx() const {
+    Z80_NODISCARD uint8_t getRegCx() const {
         return REG_Cx;
     }
 
@@ -358,7 +363,7 @@ template <typename TBusInterface> class Z80 {
         REG_Cx = value;
     }
 
-    [[nodiscard]] uint8_t getRegDx() const {
+    Z80_NODISCARD uint8_t getRegDx() const {
         return REG_Dx;
     }
 
@@ -366,7 +371,7 @@ template <typename TBusInterface> class Z80 {
         REG_Dx = value;
     }
 
-    [[nodiscard]] uint8_t getRegEx() const {
+    Z80_NODISCARD uint8_t getRegEx() const {
         return REG_Ex;
     }
 
@@ -374,7 +379,7 @@ template <typename TBusInterface> class Z80 {
         REG_Ex = value;
     }
 
-    [[nodiscard]] uint8_t getRegHx() const {
+    Z80_NODISCARD uint8_t getRegHx() const {
         return REG_Hx;
     }
 
@@ -382,7 +387,7 @@ template <typename TBusInterface> class Z80 {
         REG_Hx = value;
     }
 
-    [[nodiscard]] uint8_t getRegLx() const {
+    Z80_NODISCARD uint8_t getRegLx() const {
         return REG_Lx;
     }
 
@@ -392,18 +397,17 @@ template <typename TBusInterface> class Z80 {
 
     // Acceso a registros de 16 bits
     // Access to registers pairs
-    [[nodiscard]] uint16_t getRegAF() const {
+    Z80_NODISCARD uint16_t getRegAF() const {
         return (regA << 8) | (carryFlag ? sz5h3pnFlags | CARRY_MASK : sz5h3pnFlags);
     }
 
     void setRegAF(uint16_t word) {
         regA = word >> 8;
-        flagQ = true;
         sz5h3pnFlags = word & 0xfe;
         carryFlag = (word & CARRY_MASK) != 0;
     }
 
-    [[nodiscard]] uint16_t getRegAFx() const {
+    Z80_NODISCARD uint16_t getRegAFx() const {
         return REG_AFx;
     }
 
@@ -411,7 +415,7 @@ template <typename TBusInterface> class Z80 {
         REG_AFx = word;
     }
 
-    [[nodiscard]] uint16_t getRegBC() const {
+    Z80_NODISCARD uint16_t getRegBC() const {
         return REG_BC;
     }
 
@@ -419,7 +423,7 @@ template <typename TBusInterface> class Z80 {
         REG_BC = word;
     }
 
-    [[nodiscard]] uint16_t getRegBCx() const {
+    Z80_NODISCARD uint16_t getRegBCx() const {
         return REG_BCx;
     }
 
@@ -427,7 +431,7 @@ template <typename TBusInterface> class Z80 {
         REG_BCx = word;
     }
 
-    [[nodiscard]] uint16_t getRegDE() const {
+    Z80_NODISCARD uint16_t getRegDE() const {
         return REG_DE;
     }
 
@@ -435,7 +439,7 @@ template <typename TBusInterface> class Z80 {
         REG_DE = word;
     }
 
-    [[nodiscard]] uint16_t getRegDEx() const {
+    Z80_NODISCARD uint16_t getRegDEx() const {
         return REG_DEx;
     }
 
@@ -443,7 +447,7 @@ template <typename TBusInterface> class Z80 {
         REG_DEx = word;
     }
 
-    [[nodiscard]] uint16_t getRegHL() const {
+    Z80_NODISCARD uint16_t getRegHL() const {
         return REG_HL;
     }
 
@@ -451,7 +455,7 @@ template <typename TBusInterface> class Z80 {
         REG_HL = word;
     }
 
-    [[nodiscard]] uint16_t getRegHLx() const {
+    Z80_NODISCARD uint16_t getRegHLx() const {
         return REG_HLx;
     }
 
@@ -461,7 +465,7 @@ template <typename TBusInterface> class Z80 {
 
     // Acceso a registros de propósito específico
     // Access to special purpose registers
-    [[nodiscard]] uint16_t getRegPC() const {
+    Z80_NODISCARD uint16_t getRegPC() const {
         return REG_PC;
     }
 
@@ -469,7 +473,7 @@ template <typename TBusInterface> class Z80 {
         REG_PC = address;
     }
 
-    [[nodiscard]] uint16_t getRegSP() const {
+    Z80_NODISCARD uint16_t getRegSP() const {
         return REG_SP;
     }
 
@@ -477,7 +481,7 @@ template <typename TBusInterface> class Z80 {
         REG_SP = word;
     }
 
-    [[nodiscard]] uint16_t getRegIX() const {
+    Z80_NODISCARD uint16_t getRegIX() const {
         return REG_IX;
     }
 
@@ -485,7 +489,7 @@ template <typename TBusInterface> class Z80 {
         REG_IX = word;
     }
 
-    [[nodiscard]] uint16_t getRegIY() const {
+    Z80_NODISCARD uint16_t getRegIY() const {
         return REG_IY;
     }
 
@@ -493,7 +497,7 @@ template <typename TBusInterface> class Z80 {
         REG_IY = word;
     }
 
-    [[nodiscard]] uint8_t getRegI() const {
+    Z80_NODISCARD uint8_t getRegI() const {
         return regI;
     }
 
@@ -501,7 +505,7 @@ template <typename TBusInterface> class Z80 {
         regI = value;
     }
 
-    [[nodiscard]] uint8_t getRegR() const {
+    Z80_NODISCARD uint8_t getRegR() const {
         return regRbit7 ? regR | SIGN_MASK : regR & 0x7f;
     }
 
@@ -512,7 +516,7 @@ template <typename TBusInterface> class Z80 {
 
     // Acceso al registro oculto MEMPTR
     // Hidden register MEMPTR (known as WZ at Zilog doc?)
-    [[nodiscard]] uint16_t getMemPtr() const {
+    Z80_NODISCARD uint16_t getMemPtr() const {
         return REG_WZ;
     }
 
@@ -522,7 +526,7 @@ template <typename TBusInterface> class Z80 {
 
     // Acceso a los flags uno a uno
     // Access to single flags from F register
-    [[nodiscard]] bool isCarryFlag() const {
+    Z80_NODISCARD bool isCarryFlag() const {
         return carryFlag;
     }
 
@@ -531,45 +535,45 @@ template <typename TBusInterface> class Z80 {
         carryFlag = state;
     }
 
-    [[nodiscard]] bool isAddSubFlag() const {
+    Z80_NODISCARD bool isAddSubFlag() const {
         return (sz5h3pnFlags & ADDSUB_MASK) != 0;
     }
 
     void setAddSubFlag(bool state);
 
-    [[nodiscard]] bool isParOverFlag() const {
+    Z80_NODISCARD bool isParOverFlag() const {
         return (sz5h3pnFlags & PARITY_MASK) != 0;
     }
 
     void setParOverFlag(bool state);
 
     /* Undocumented flag */
-    [[nodiscard]] bool isBit3Flag() const {
+    Z80_NODISCARD bool isBit3Flag() const {
         return (sz5h3pnFlags & BIT3_MASK) != 0;
     }
 
     void setBit3Flag(bool state);
 
-    [[nodiscard]] bool isHalfCarryFlag() const {
+    Z80_NODISCARD bool isHalfCarryFlag() const {
         return (sz5h3pnFlags & HALFCARRY_MASK) != 0;
     }
 
     void setHalfCarryFlag(bool state);
 
     /* Undocumented flag */
-    [[nodiscard]] bool isBit5Flag() const {
+    Z80_NODISCARD bool isBit5Flag() const {
         return (sz5h3pnFlags & BIT5_MASK) != 0;
     }
 
     void setBit5Flag(bool state);
 
-    [[nodiscard]] bool isZeroFlag() const {
+    Z80_NODISCARD bool isZeroFlag() const {
         return (sz5h3pnFlags & ZERO_MASK) != 0;
     }
 
     void setZeroFlag(bool state);
 
-    [[nodiscard]] bool isSignFlag() const {
+    Z80_NODISCARD bool isSignFlag() const {
         return sz5h3pnFlags >= SIGN_MASK;
     }
 
@@ -577,19 +581,18 @@ template <typename TBusInterface> class Z80 {
 
     // Acceso a los flags F
     // Access to F register
-    [[nodiscard]] uint8_t getFlags() const {
+    Z80_NODISCARD uint8_t getFlags() const {
         return carryFlag ? sz5h3pnFlags | CARRY_MASK : sz5h3pnFlags;
     }
 
     void setFlags(uint8_t regF) {
-        flagQ = true;
         sz5h3pnFlags = regF & 0xfe;
         carryFlag = (regF & CARRY_MASK) != 0;
     }
 
     // Acceso a los flip-flops de interrupción
     // Interrupt flip-flops
-    [[nodiscard]] bool isIFF1() const {
+    Z80_NODISCARD bool isIFF1() const {
         return ffIFF1;
     }
 
@@ -597,7 +600,7 @@ template <typename TBusInterface> class Z80 {
         ffIFF1 = state;
     }
 
-    [[nodiscard]] bool isIFF2() const {
+    Z80_NODISCARD bool isIFF2() const {
         return ffIFF2;
     }
 
@@ -605,7 +608,7 @@ template <typename TBusInterface> class Z80 {
         ffIFF2 = state;
     }
 
-    [[nodiscard]] bool isNMI() const {
+    Z80_NODISCARD bool isNMI() const {
         return activeNMI;
     }
 
@@ -620,7 +623,7 @@ template <typename TBusInterface> class Z80 {
 
     // Acceso al modo de interrupción
     //  Maskable interrupt mode
-    [[nodiscard]] IntMode getIM() const {
+    Z80_NODISCARD IntMode getIM() const {
         return modeINT;
     }
 
@@ -628,12 +631,12 @@ template <typename TBusInterface> class Z80 {
         modeINT = mode;
     }
 
-    [[nodiscard]] bool isHalted() const {
+    Z80_NODISCARD bool isHalted() const {
         return halted;
     }
 
     // True when execute() yielded before completing a DD/FD-prefixed instruction.
-    [[nodiscard]] bool isPrefixPending() const {
+    Z80_NODISCARD bool isPrefixPending() const {
         return pendingPrefix != 0;
     }
 
@@ -646,7 +649,7 @@ template <typename TBusInterface> class Z80 {
         pinReset = true;
     }
 
-    [[nodiscard]] bool isPendingEI() const {
+    Z80_NODISCARD bool isPendingEI() const {
         return pendingEI;
     }
 
@@ -671,7 +674,7 @@ template <typename TBusInterface> class Z80 {
         brkAddr[addr] = state;
     }
 
-    [[nodiscard]] bool isBreakpointAddress(uint16_t addr) const {
+    Z80_NODISCARD bool isBreakpointAddress(uint16_t addr) const {
         return brkAddr[addr];
     }
 
@@ -4660,11 +4663,6 @@ template <typename TBusInterface> void Z80<TBusInterface>::decodeDDFD(uint8_t op
             // IX o IY. Se trata como si fuera un código normal.
             // Sin esto, además de emular mal, falla el test
             // ld <bcdexya>,<bcdexya> de ZEXALL.
-#ifdef WITH_BREAKPOINT_SUPPORT
-            if (brkAddr[REG_PC]) {
-                opCode = m_busInterface.breakpoint(REG_PC, opCode);
-            }
-#endif
             decodeOpcode(opCode);
             break;
         }
@@ -5196,6 +5194,7 @@ template <typename TBusInterface> void Z80<TBusInterface>::decodeED(uint8_t opCo
         }
 
         case 0x45:
+        case 0x4D: /* RETI */
         case 0x55:
         case 0x5D:
         case 0x65:
@@ -5203,14 +5202,6 @@ template <typename TBusInterface> void Z80<TBusInterface>::decodeED(uint8_t opCo
         case 0x75:
         case 0x7D: /* RETN */
             ffIFF1 = ffIFF2;
-            REG_PC = REG_WZ = pop();
-            break;
-
-        case 0x4D: /* RETI */
-            /* According to the Z80 documentation, RETI should not update IFF1 from
-             * IFF2; only RETN does this (to restore interrupts after NMI). This affects
-             * precise interrupt handling behavior.
-             */
             REG_PC = REG_WZ = pop();
             break;
 

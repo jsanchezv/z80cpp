@@ -65,7 +65,7 @@ class MemptrQuirkSim : public Z80BusInterface<MemptrQuirkSim> {
         ram[static_cast<uint16_t>(address + 1)] = word.byte8.hi;
     }
 
-    static uint8_t inPortImpl([[maybe_unused]] uint16_t port) {
+    static uint8_t inPortImpl(uint16_t /*port*/) {
         return 0xff;
     }
 
@@ -75,13 +75,13 @@ class MemptrQuirkSim : public Z80BusInterface<MemptrQuirkSim> {
         lastOutValue = value;
     }
 
-    static void addressOnBusImpl([[maybe_unused]] uint16_t address, [[maybe_unused]] int32_t wstates) {
+    static void addressOnBusImpl(uint16_t /*address*/, int32_t /*wstates*/) {
     }
 
-    static void interruptHandlingTimeImpl([[maybe_unused]] int32_t wstates) {
+    static void interruptHandlingTimeImpl(int32_t /*wstates*/) {
     }
 
-    [[nodiscard]] bool isActiveINTImpl() const {
+    Z80_NODISCARD static bool isActiveINTImpl() {
         return false;
     }
 };
@@ -104,15 +104,17 @@ void testLdNnAUpdatesMemPtr(TestResults& results) {
         uint16_t expectedMemPtr;
     };
 
-    const Case cases[]{
-        {0x1234, 0x5C, 0x5C35}, // 34h + 1 = 35h
-        {0x12FF, 0x5C, 0x5C00}, // FFh + 1 se envuelve a 00h sin arrastre
-        {0x00FF, 0x00, 0x0000}, // envoltura con A = 00h
-        {0x00FF, 0xFF, 0xFF00},
-        {0x0100, 0x28, 0x2801}, // 00h + 1 = 01h
-        {0xABFF, 0x08, 0x0800}, // otra envoltura, con el bit 3 de A activo
-        {0x1234, 0x00, 0x0035}, // el byte alto debe ser 00h, no 13h
-        {0x1234, 0x10, 0x1035}, // A con el bit 4 activo (bits 3/5 a cero)
+    const std::array<Case, 8> cases{
+        {
+            {0x1234, 0x5C, 0x5C35}, // 34h + 1 = 35h
+            {0x12FF, 0x5C, 0x5C00}, // FFh + 1 se envuelve a 00h sin arrastre
+            {0x00FF, 0x00, 0x0000}, // envoltura con A = 00h
+            {0x00FF, 0xFF, 0xFF00},
+            {0x0100, 0x28, 0x2801}, // 00h + 1 = 01h
+            {0xABFF, 0x08, 0x0800}, // otra envoltura, con el bit 3 de A activo
+            {0x1234, 0x00, 0x0035}, // el byte alto debe ser 00h, no 13h
+            {0x1234, 0x10, 0x1035}, // A con el bit 4 activo (bits 3/5 a cero)
+        },
     };
 
     std::cout << "Testing: LD (nn),A updates MEMPTR to (A << 8) | ((nn + 1) & 0xFF)" << std::endl;
@@ -126,8 +128,7 @@ void testLdNnAUpdatesMemPtr(TestResults& results) {
 
         sim.cpu.execute();
 
-        const std::string description =
-            "LD (" + toHex(testCase.nn, 4) + "),A with A=" + toHex(testCase.regA, 2);
+        const std::string description = "LD (" + toHex(testCase.nn, 4) + "),A with A=" + toHex(testCase.regA, 2);
         expectEqual(results, sim.cpu.getMemPtr(), testCase.expectedMemPtr, description + " -> MEMPTR");
         expectEqual(results, sim.ram[testCase.nn], testCase.regA, description + " -> memory write lands at nn");
     }
@@ -145,12 +146,14 @@ void testLdNnAMemPtrLeaksIntoBitFlags(TestResults& results) {
         uint8_t regA;
     };
 
-    const Case cases[]{
-        {0x12FF, 0x5C}, // F[3]=1, F[5]=0; con el bug nn+1 de 16 bits sería 13h
-        {0x0100, 0x28}, // F[3]=F[5]=1
-        {0x00FF, 0x00}, // F[3]=F[5]=0
-        {0x78FF, 0x30}, // F[5]=1, F[3]=0; con el bug sería 79h
-        {0x1234, 0x20}, // F[5]=1, F[3]=0
+    const std::array<Case, 5> cases{
+        {
+            {0x12FF, 0x5C}, // F[3]=1, F[5]=0; con el bug nn+1 de 16 bits sería 13h
+            {0x0100, 0x28}, // F[3]=F[5]=1
+            {0x00FF, 0x00}, // F[3]=F[5]=0
+            {0x78FF, 0x30}, // F[5]=1, F[3]=0; con el bug sería 79h
+            {0x1234, 0x20}, // F[5]=1, F[3]=0
+        },
     };
 
     std::cout << "Testing: MEMPTR leaks into F bits 3/5 via BIT n,(HL) after LD (nn),A" << std::endl;
@@ -171,7 +174,8 @@ void testLdNnAMemPtrLeaksIntoBitFlags(TestResults& results) {
 
         const std::string description =
             "LD (" + toHex(testCase.nn, 4) + "),A with A=" + toHex(testCase.regA, 2) + " then BIT 3,(HL)";
-        expectEqual(results, (sim.cpu.getMemPtr() >> 8) & 0xFF, testCase.regA, description + " -> MEMPTR high byte = A");
+        expectEqual(results, (sim.cpu.getMemPtr() >> 8) & 0xFF, testCase.regA,
+                    description + " -> MEMPTR high byte = A");
         expectEqual(results, sim.cpu.getFlags() & 0x28, (sim.cpu.getMemPtr() >> 8) & 0x28,
                     description + " -> F bits 3/5 follow MEMPTR");
         expect(results, sim.cpu.isZeroFlag(), description + " -> zero flag sanity (BIT read memory at HL)");
@@ -190,13 +194,15 @@ void testOutNnAUpdatesMemPtr(TestResults& results) {
         uint16_t expectedPortAddress;
     };
 
-    const Case cases[]{
-        {0xFF, 0x5C, 0x5C00, 0x5CFF}, // FFh + 1 se envuelve a 00h sin arrastre
-        {0xFF, 0x00, 0x0000, 0x00FF},
-        {0x00, 0x28, 0x2801, 0x2800}, // 00h + 1 = 01h
-        {0x34, 0xFF, 0xFF35, 0xFF34},
-        {0x34, 0x10, 0x1035, 0x1034}, // detecta la ausencia del +1
-        {0xFF, 0x28, 0x2800, 0x28FF},
+    const std::array<Case, 6> cases{
+        {
+            {0xFF, 0x5C, 0x5C00, 0x5CFF}, // FFh + 1 se envuelve a 00h sin arrastre
+            {0xFF, 0x00, 0x0000, 0x00FF},
+            {0x00, 0x28, 0x2801, 0x2800}, // 00h + 1 = 01h
+            {0x34, 0xFF, 0xFF35, 0xFF34},
+            {0x34, 0x10, 0x1035, 0x1034}, // detecta la ausencia del +1
+            {0xFF, 0x28, 0x2800, 0x28FF},
+        },
     };
 
     std::cout << "Testing: OUT (n),A updates MEMPTR to (A << 8) | ((n + 1) & 0xFF)" << std::endl;
@@ -209,8 +215,7 @@ void testOutNnAUpdatesMemPtr(TestResults& results) {
 
         sim.cpu.execute();
 
-        const std::string description =
-            "OUT (" + toHex(testCase.port, 2) + "),A with A=" + toHex(testCase.regA, 2);
+        const std::string description = "OUT (" + toHex(testCase.port, 2) + "),A with A=" + toHex(testCase.regA, 2);
         expectEqual(results, sim.outPortCalls, 1u, description + " -> one port write");
         expectEqual(results, sim.lastOutPort, testCase.expectedPortAddress, description + " -> port address (A:n)");
         expectEqual(results, sim.lastOutValue, testCase.regA, description + " -> port value = A");
@@ -227,10 +232,12 @@ void testOutNnAMemPtrLeaksIntoBitFlags(TestResults& results) {
         uint8_t regA;
     };
 
-    const Case cases[]{
-        {0xFF, 0x27}, // F[5]=1, F[3]=0; con arrastre de 16 bits sería 28h
-        {0xFF, 0x1F}, // F[3]=F[5]=0; con arrastre de 16 bits sería 20h
-        {0x34, 0x5C}, // F[3]=1, F[5]=0
+    const std::array<Case, 3> cases{
+        {
+            {0xFF, 0x27}, // F[5]=1, F[3]=0; con arrastre de 16 bits sería 28h
+            {0xFF, 0x1F}, // F[3]=F[5]=0; con arrastre de 16 bits sería 20h
+            {0x34, 0x5C}, // F[3]=1, F[5]=0
+        },
     };
 
     std::cout << "Testing: MEMPTR leaks into F bits 3/5 via BIT n,(HL) after OUT (n),A" << std::endl;
@@ -250,7 +257,8 @@ void testOutNnAMemPtrLeaksIntoBitFlags(TestResults& results) {
 
         const std::string description =
             "OUT (" + toHex(testCase.port, 2) + "),A with A=" + toHex(testCase.regA, 2) + " then BIT 3,(HL)";
-        expectEqual(results, (sim.cpu.getMemPtr() >> 8) & 0xFF, testCase.regA, description + " -> MEMPTR high byte = A");
+        expectEqual(results, (sim.cpu.getMemPtr() >> 8) & 0xFF, testCase.regA,
+                    description + " -> MEMPTR high byte = A");
         expectEqual(results, sim.cpu.getFlags() & 0x28, (sim.cpu.getMemPtr() >> 8) & 0x28,
                     description + " -> F bits 3/5 follow MEMPTR");
         expect(results, sim.cpu.isZeroFlag(), description + " -> zero flag sanity (BIT read memory at HL)");
@@ -267,12 +275,14 @@ void testLdANnIncrementsMemPtrLowByte(TestResults& results) {
         uint8_t value;
     };
 
-    const Case cases[]{
-        {0x1234, 0xAB},
-        {0x12FF, 0xCD}, // el byte bajo se envuelve a 00h
-        {0x00FF, 0x00},
-        {0x0100, 0x28},
-        {0x3456, 0xFF},
+    const std::array<Case, 5> cases{
+        {
+            {0x1234, 0xAB},
+            {0x12FF, 0xCD}, // el byte bajo se envuelve a 00h
+            {0x00FF, 0x00},
+            {0x0100, 0x28},
+            {0x3456, 0xFF},
+        },
     };
 
     std::cout << "Testing: LD A,(nn) loads A and sets MEMPTR low byte to (nn + 1) & 0xFF" << std::endl;
@@ -297,22 +307,22 @@ void testLdANnIncrementsMemPtrLowByte(TestResults& results) {
 } // namespace
 
 int main() {
-    std::cout << "========================================" << std::endl;
-    std::cout << "Z80 MEMPTR/WZ quirk test suite" << std::endl;
-    std::cout << "========================================" << std::endl;
-    std::cout << std::endl;
-
     TestResults results;
     try {
+        std::cout << "========================================" << std::endl;
+        std::cout << "Z80 MEMPTR/WZ quirk test suite" << std::endl;
+        std::cout << "========================================" << std::endl;
+        std::cout << std::endl;
+
         testLdNnAUpdatesMemPtr(results);
         testLdNnAMemPtrLeaksIntoBitFlags(results);
         testOutNnAUpdatesMemPtr(results);
         testOutNnAMemPtrLeaksIntoBitFlags(results);
         testLdANnIncrementsMemPtrLowByte(results);
+
+        return z80_test_support::reportResults("MEMPTR/WZ quirk tests", results);
     } catch (const std::exception& exception) {
         std::cerr << "Exception: " << exception.what() << std::endl;
         return 1;
     }
-
-    return z80_test_support::reportResults("MEMPTR/WZ quirk tests", results);
 }

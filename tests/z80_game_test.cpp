@@ -4,11 +4,9 @@
 #include "benchmark_shared.h"
 #include "tap_loader.h"
 #include <algorithm>
-#include <filesystem>
 #include <iostream>
+#include <string>
 #include <vector>
-
-namespace fs = std::filesystem;
 
 int main(int argc, char* argv[]) {
     try {
@@ -17,20 +15,14 @@ int main(int argc, char* argv[]) {
         std::cout << "========================================" << std::endl;
         std::cout << std::endl;
 
-        // Busca todos los archivos TAP de la carpeta de ROM.
+        // Los archivos TAP se pasan como argumentos para evitar dependencias de C++17 filesystem.
         std::vector<std::string> tap_files;
-        const std::string roms_dir = "roms";
-
-        if (fs::exists(roms_dir) && fs::is_directory(roms_dir)) {
-            for (const auto& entry : fs::directory_iterator(roms_dir)) {
-                if (entry.is_regular_file() && entry.path().extension() == ".tap") {
-                    tap_files.push_back(entry.path().string());
-                }
-            }
-            std::sort(tap_files.begin(), tap_files.end());
-        } else {
-            std::cerr << "Error: roms directory not found" << std::endl;
+        for (int i = 1; i < argc; ++i) {
+            // argv es un array C de char*: el índice es aritmética de punteros
+            // inevitable aquí (no hay std::span en C++17).
+            tap_files.emplace_back(argv[i]); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
         }
+        std::sort(tap_files.begin(), tap_files.end());
 
         std::vector<BenchmarkResult> results;
         int passed = 0;

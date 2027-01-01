@@ -83,7 +83,7 @@ class InterruptTimingSim : public Z80BusInterface<InterruptTimingSim> {
     // Cada instrucción produce un efecto identificable: escribir en RAM,
     // cargar A o incrementar BC. Se consulta al comenzar la escritura de la
     // pila para detectar si el efecto quedó pendiente al entrar la interrupción.
-    [[nodiscard]] bool instructionEffectIsComplete() const {
+    bool instructionEffectIsComplete() const {
         switch (instructionEffect) {
             case InstructionEffect::StoreAccumulator:
                 return ram[0x8000] == 0x5a;
@@ -148,16 +148,16 @@ class InterruptTimingSim : public Z80BusInterface<InterruptTimingSim> {
         ram[static_cast<uint16_t>(address + 1)] = word.byte8.hi;
     }
 
-    uint8_t inPortImpl([[maybe_unused]] uint16_t port) {
+    uint8_t inPortImpl(uint16_t /*port*/) {
         tstates += 4;
         return 0xff;
     }
 
-    void outPortImpl([[maybe_unused]] uint16_t port, [[maybe_unused]] uint8_t value) {
+    void outPortImpl(uint16_t /*port*/, uint8_t /*value*/) {
         tstates += 4;
     }
 
-    void addressOnBusImpl([[maybe_unused]] uint16_t address, int32_t wstates) {
+    void addressOnBusImpl(uint16_t address, int32_t wstates) {
         tstates += static_cast<uint64_t>(wstates);
         // Este callback expone ciclos internos, como el ciclo de INC BC, donde
         // no hay una lectura o escritura ordinaria de memoria que observar.
@@ -168,12 +168,12 @@ class InterruptTimingSim : public Z80BusInterface<InterruptTimingSim> {
         tstates += static_cast<uint64_t>(wstates);
     }
 
-    [[nodiscard]] bool isActiveINTImpl() const {
+    bool isActiveINTImpl() const {
         return intActive;
     }
 
 #ifdef WITH_BREAKPOINT_SUPPORT
-    uint8_t breakpointImpl(uint16_t, uint8_t opcode) {
+    uint8_t breakpointImpl(uint16_t /*address*/, uint8_t opcode) {
         return opcode;
     }
 #endif
@@ -274,11 +274,11 @@ void runTimingCase(TestResults& results, const TimingCase& testCase, InterruptKi
 
 int main() {
     TestResults results;
-    std::cout << "========================================" << std::endl;
-    std::cout << "Z80 Mid-Instruction Interrupt Timing Test" << std::endl;
-    std::cout << "========================================" << std::endl << std::endl;
-
     try {
+        std::cout << "========================================" << std::endl;
+        std::cout << "Z80 Mid-Instruction Interrupt Timing Test" << std::endl;
+        std::cout << "========================================" << std::endl << std::endl;
+
         // Cubre cinco fases distintas: obtención de opcode, lectura de la
         // dirección operando, escritura y lectura de datos, y ciclo interno.
         // Cada caso se ejecuta con NMI y con INT; por eso se detectan tanto
@@ -325,10 +325,9 @@ int main() {
             runTimingCase(results, testCase, InterruptKind::NMI);
             runTimingCase(results, testCase, InterruptKind::INT);
         }
+        return z80_test_support::reportResults("Mid-instruction interrupt timing tests", results);
     } catch (const std::exception& error) {
         std::cerr << "Exception: " << error.what() << std::endl;
         return 1;
     }
-
-    return z80_test_support::reportResults("Mid-instruction interrupt timing tests", results);
 }

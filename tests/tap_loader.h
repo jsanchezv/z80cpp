@@ -3,9 +3,10 @@
 #include "benchmark_shared.h"
 #include <array>
 #include <cstdint>
-#include <filesystem>
+#include <fstream>
 #include <istream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace z80_tap {
@@ -36,13 +37,18 @@ inline uint16_t readLittleEndianWord(const std::vector<uint8_t>& bytes, size_t o
     return static_cast<uint16_t>(bytes.at(offset) | (static_cast<uint16_t>(bytes.at(offset + 1)) << 8));
 }
 
-inline bool loadGameFromTap(const std::filesystem::path& tapPath, BenchmarkConfig& config) {
+inline bool loadGameFromTap(const std::string& tapPath, BenchmarkConfig& config) {
     std::ifstream tapFile(tapPath, std::ios::binary);
     if (!tapFile.is_open()) {
-        throw std::runtime_error("Unable to open TAP file: " + tapPath.string());
+        throw std::runtime_error("Unable to open TAP file: " + tapPath);
     }
 
-    config.name = tapPath.stem().string();
+    const std::string::size_type pathSeparator = tapPath.find_last_of("/\\");
+    const std::string::size_type filenameStart = pathSeparator == std::string::npos ? 0 : pathSeparator + 1;
+    const std::string::size_type extensionStart = tapPath.find_last_of('.');
+    const std::string::size_type filenameEnd =
+        extensionStart == std::string::npos || extensionStart < filenameStart ? tapPath.size() : extensionStart;
+    config.name = tapPath.substr(filenameStart, filenameEnd - filenameStart);
     config.code.clear();
     config.load_address = 0;
     config.is_cpm_program = false;
@@ -58,7 +64,7 @@ inline bool loadGameFromTap(const std::filesystem::path& tapPath, BenchmarkConfi
 
         std::vector<uint8_t> dataBlock;
         if (!readBlock(tapFile, dataBlock)) {
-            throw std::runtime_error("TAP code header is missing its following data block: " + tapPath.string());
+            throw std::runtime_error("TAP code header is missing its following data block: " + tapPath);
         }
 
         if (dataBlock.size() <= 2 || dataBlock[0] != 0xFF) {

@@ -1,4 +1,6 @@
 #include "z80_test_support.h"
+#include <exception>
+#include <iostream>
 
 namespace {
 
@@ -55,5 +57,10 @@ int testExecutionYieldsOnUnboundedPrefixChain() {
 } // namespace
 
 int main() {
-    return testExecutionYieldsOnUnboundedPrefixChain();
+    try {
+        return testExecutionYieldsOnUnboundedPrefixChain();
+    } catch (const std::exception& exception) {
+        std::cerr << "Exception: " << exception.what() << std::endl;
+        return 1;
+    }
 }

@@ -10,3 +10,5 @@ build*/
 # Test ROMs
 tests/roms/*
 tests/roms/*.tap
+/.serena/
+/.junie/

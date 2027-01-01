@@ -9,8 +9,8 @@
 template <typename TBusInterface> class Z80BusInterface {
   public:
     ~Z80BusInterface() = default;
-    Z80BusInterface& operator=(const Z80BusInterface&) = default;
-    Z80BusInterface& operator=(Z80BusInterface&&) = default;
+    Z80BusInterface& operator=(const Z80BusInterface& /*other*/) = default;
+    Z80BusInterface& operator=(Z80BusInterface&& /*other*/) = default;
 
     /* Read opcode from RAM */
     Z80_FORCE_INLINE uint8_t fetchOpcode(uint16_t address) {
@@ -80,7 +80,7 @@ template <typename TBusInterface> class Z80BusInterface {
      * bus no implementa un valor propio, se devuelve 0xFF por defecto. Este byte solo interviene
      * en IM 2; IM 0 e IM 1 tienen mecanismos de atención distintos.
      */
-    [[nodiscard]] Z80_FORCE_INLINE uint8_t interruptVector() const {
+    Z80_NODISCARD Z80_FORCE_INLINE uint8_t interruptVector() const {
         return getInterruptVector(derived(), 0);
     }
 
@@ -100,24 +100,23 @@ template <typename TBusInterface> class Z80BusInterface {
 
   private:
     Z80BusInterface() = default;
-    Z80BusInterface(const Z80BusInterface&) = default;
-    Z80BusInterface(Z80BusInterface&&) = default;
+    Z80BusInterface(const Z80BusInterface& /*other*/) = default;
+    Z80BusInterface(Z80BusInterface&& /*other*/) = default;
 
     template <typename T>
-    static auto getInterruptVector(const T& bus, [[maybe_unused]] int priority) -> decltype(bus.interruptVectorImpl()) {
+    static auto getInterruptVector(const T& bus, int /*priority*/) -> decltype(bus.interruptVectorImpl()) {
         return bus.interruptVectorImpl();
     }
 
-    template <typename T>
-    static uint8_t getInterruptVector([[maybe_unused]] const T& bus, [[maybe_unused]] uint8_t priority) {
+    template <typename T> static uint8_t getInterruptVector(const T& /*bus*/, uint8_t /*priority*/) {
         return 0xFF;
     }
 
-    [[nodiscard]] TBusInterface& derived() {
+    Z80_NODISCARD TBusInterface& derived() {
         return static_cast<TBusInterface&>(*this);
     }
 
-    [[nodiscard]] const TBusInterface& derived() const {
+    Z80_NODISCARD const TBusInterface& derived() const {
         return static_cast<const TBusInterface&>(*this);
     }
 

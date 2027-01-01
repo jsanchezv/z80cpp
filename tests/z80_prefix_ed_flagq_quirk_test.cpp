@@ -17,6 +17,7 @@
 #include "../include/z80.h"
 #include "../include/z80_bus_interface.h"
 #include "z80_test_support.h"
+#include <array>
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>
@@ -35,7 +36,9 @@ using z80_test_support::TestResults;
 constexpr uint32_t maxExecuteCalls = 10000;
 
 // Ejecuta instrucciones hasta agotar el programa (PC pasa el último byte).
-// Cada prefijo DD/FD requiere una llamada adicional; el tope de iteraciones
+// execute() puede ceder (return temprano guardando pendingPrefix) al
+// encontrar un prefijo DD/FD encadenado; el bucle reanuda llamando a
+// execute() mientras isPrefixPending() sea cierto. El tope de iteraciones
 // detecta bucles sin fin en vez de colgar CTest.
 void runProgramToCompletion(TestBus& sim, size_t programLength, const std::string& description) {
     for (uint32_t call = 0; call < maxExecuteCalls; ++call) {
@@ -44,8 +47,8 @@ void runProgramToCompletion(TestBus& sim, size_t programLength, const std::strin
             return;
         }
     }
-    throw std::runtime_error("programa sin terminar tras " + std::to_string(maxExecuteCalls) +
-                             " ejecuciones: " + description);
+    throw std::runtime_error("programa sin terminar tras " + std::to_string(maxExecuteCalls)
+                             + " ejecuciones: " + description);
 }
 
 // Carga un programa en la dirección 0 de un bus recién construido (y con la
@@ -89,10 +92,12 @@ void testMixedChainLastPrefixWins(TestResults& results) {
         const char* description;
     };
 
-    const Case cases[]{
-        {{0xDD, 0xFD, 0x21, 0x34, 0x12}, 0xFFFF, 0x1234, "DD FD LD IX,1234h -> IY used (FD is last)"},
-        {{0xFD, 0xDD, 0x21, 0x34, 0x12}, 0x1234, 0xFFFF, "FD DD LD IX,1234h -> IX used (DD is last)"},
-        {{0xDD, 0xFD, 0xDD, 0x21, 0x34, 0x12}, 0x1234, 0xFFFF, "DD FD DD LD IX,1234h -> IX used (last is DD)"},
+    const std::array<Case, 3> cases{
+        {
+            {{0xDD, 0xFD, 0x21, 0x34, 0x12}, 0xFFFF, 0x1234, "DD FD LD IX,1234h -> IY used (FD is last)"},
+            {{0xFD, 0xDD, 0x21, 0x34, 0x12}, 0x1234, 0xFFFF, "FD DD LD IX,1234h -> IX used (DD is last)"},
+            {{0xDD, 0xFD, 0xDD, 0x21, 0x34, 0x12}, 0x1234, 0xFFFF, "DD FD DD LD IX,1234h -> IX used (last is DD)"},
+        },
     };
 
     std::cout << "Testing: mixed DD/FD chains, last prefix wins" << std::endl;
@@ -101,12 +106,9 @@ void testMixedChainLastPrefixWins(TestResults& results) {
         loadProgram(sim, testCase.program);
         runProgramToCompletion(sim, testCase.program.size(), testCase.description);
 
-        expectEqual(results, sim.cpu.getRegIX(), testCase.expectedIX,
-                    std::string(testCase.description) + " -> IX");
-        expectEqual(results, sim.cpu.getRegIY(), testCase.expectedIY,
-                    std::string(testCase.description) + " -> IY");
-        expectEqual(results, sim.cpu.getRegPC(), testCase.program.size(),
-                    std::string(testCase.description) + " -> PC");
+        expectEqual(results, sim.cpu.getRegIX(), testCase.expectedIX, std::string(testCase.description) + " -> IX");
+        expectEqual(results, sim.cpu.getRegIY(), testCase.expectedIY, std::string(testCase.description) + " -> IY");
+        expectEqual(results, sim.cpu.getRegPC(), testCase.program.size(), std::string(testCase.description) + " -> PC");
     }
     std::cout << std::endl;
 }
@@ -120,8 +122,10 @@ void testIndexedAccessUsesActiveLatch(TestResults& results) {
     // (a) LD IY,2000h y después DD FD 46 05 (LD B,(IY+5)): la carga debe
     //     venir de IY, no de IX.
     {
-        const std::vector<uint8_t> program{0xFD, 0xFD, 0x21, 0x00, 0x20, // LD IY,2000h
-                                           0xDD, 0xFD, 0x46, 0x05};      // LD B,(IY+05h)
+        const std::vector<uint8_t> program{
+            0xFD, 0xFD, 0x21, 0x00, 0x20, // LD IY,2000h
+            0xDD, 0xFD, 0x46, 0x05,
+        }; // LD B,(IY+05h)
         TestBus sim;
         loadProgram(sim, program);
         sim.ram[0x2005] = 0x77;
@@ -136,8 +140,10 @@ void testIndexedAccessUsesActiveLatch(TestResults& results) {
     //     fija IX=3000h con una centinela distinta de la de IY para probar
     //     que no se usa el registro equivocado.
     {
-        const std::vector<uint8_t> program{0xFD, 0xFD, 0x21, 0x00, 0x20, // LD IY,2000h
-                                           0xFD, 0xDD, 0x46, 0x05};      // LD B,(IX+05h)
+        const std::vector<uint8_t> program{
+            0xFD, 0xFD, 0x21, 0x00, 0x20, // LD IY,2000h
+            0xFD, 0xDD, 0x46, 0x05,
+        }; // LD B,(IX+05h)
         TestBus sim;
         loadProgram(sim, program);
         sim.cpu.setRegIX(0x3000);
@@ -152,8 +158,10 @@ void testIndexedAccessUsesActiveLatch(TestResults& results) {
     // (c) Cadena de DD seguida de DD 2A 34 12 (LD IX,(1234h)): IX recibe el
     //     valor de la memoria en 1234h y HL/ su centinela no se tocan.
     {
-        const std::vector<uint8_t> program{0xDD, 0xDD, 0xDD, 0xDD, 0xDD, // cadena de DD
-                                           0xDD, 0x2A, 0x34, 0x12};      // LD IX,(1234h)
+        const std::vector<uint8_t> program{
+            0xDD, 0xDD, 0xDD, 0xDD, 0xDD, // cadena de DD
+            0xDD, 0x2A, 0x34, 0x12,
+        }; // LD IX,(1234h)
         TestBus sim;
         loadProgram(sim, program);
         sim.cpu.setRegHL(0x4000);
@@ -178,8 +186,14 @@ void testTrailingEdCancelsIndexPrefix(TestResults& results) {
     // (a) DD ED 4B 34 12 + centinela INC A.
     {
         TestBus sim;
-        loadProgram(sim, {0xDD, 0xED, 0x4B, 0x34, 0x12, // LD BC,(1234h)
-                          0x3C});                        // INC A (centinela)
+        loadProgram(sim, {
+                             0xDD,
+                             0xED,
+                             0x4B,
+                             0x34,
+                             0x12, // LD BC,(1234h)
+                             0x3C,
+                         }); // INC A (centinela)
         sim.ram[0x1234] = 0x78;
         sim.ram[0x1235] = 0x56;
         sim.cpu.setRegA(0x41);
@@ -256,11 +270,11 @@ uint8_t runIncBThen(const std::vector<uint8_t>& rest) {
 void testScfResetsLastFlagQOnPrefix(TestResults& results) {
     std::cout << "Testing: SCF after DD/FD prefix uses the Q=0 flag path (lastFlagQ reset)" << std::endl;
 
-    const uint8_t flagsBare = runIncBThen({0x04, 0x37});                    // INC B; SCF
-    const uint8_t flagsDD = runIncBThen({0x04, 0xDD, 0x37});                // INC B; DD SCF
-    const uint8_t flagsNop = runIncBThen({0x04, 0x00, 0x37});               // INC B; NOP; SCF
-    const uint8_t flagsFD = runIncBThen({0x04, 0xFD, 0x37});                // INC B; FD SCF
-    const uint8_t flagsDDDD = runIncBThen({0x04, 0xDD, 0xDD, 0x37});        // INC B; DD DD SCF
+    const uint8_t flagsBare = runIncBThen({0x04, 0x37});             // INC B; SCF
+    const uint8_t flagsDD = runIncBThen({0x04, 0xDD, 0x37});         // INC B; DD SCF
+    const uint8_t flagsNop = runIncBThen({0x04, 0x00, 0x37});        // INC B; NOP; SCF
+    const uint8_t flagsFD = runIncBThen({0x04, 0xFD, 0x37});         // INC B; FD SCF
+    const uint8_t flagsDDDD = runIncBThen({0x04, 0xDD, 0xDD, 0x37}); // INC B; DD DD SCF
 
     // Camino Q=1 (SCF desnudo tras instrucción que escribió flags): bits
     // 3/5 = A[3:5] = 00. Caminos Q=0 (prefijo o NOP previo): bits 3/5 = 11.
@@ -284,10 +298,10 @@ void testScfResetsLastFlagQOnPrefix(TestResults& results) {
 void testCcfResetsLastFlagQOnPrefix(TestResults& results) {
     std::cout << "Testing: CCF after DD/FD prefix uses the Q=0 flag path (lastFlagQ reset)" << std::endl;
 
-    const uint8_t flagsBare = runIncBThen({0x04, 0x3F});                // INC B; CCF
-    const uint8_t flagsDD = runIncBThen({0x04, 0xDD, 0x3F});            // INC B; DD CCF
-    const uint8_t flagsNop = runIncBThen({0x04, 0x00, 0x3F});           // INC B; NOP; CCF
-    const uint8_t flagsFD = runIncBThen({0x04, 0xFD, 0x3F});            // INC B; FD CCF
+    const uint8_t flagsBare = runIncBThen({0x04, 0x3F});      // INC B; CCF
+    const uint8_t flagsDD = runIncBThen({0x04, 0xDD, 0x3F});  // INC B; DD CCF
+    const uint8_t flagsNop = runIncBThen({0x04, 0x00, 0x3F}); // INC B; NOP; CCF
+    const uint8_t flagsFD = runIncBThen({0x04, 0xFD, 0x3F});  // INC B; FD CCF
 
     expectEqual(results, flagsBare & 0x28, 0x00u, "INC B; CCF -> F bits 3/5 from A (Q=1 path)");
     expectEqual(results, flagsDD & 0x28, 0x28u, "INC B; DD CCF -> F bits 3/5 Q=0 path");
@@ -304,23 +318,23 @@ void testCcfResetsLastFlagQOnPrefix(TestResults& results) {
 } // namespace
 
 int main() {
-    std::cout << "========================================" << std::endl;
-    std::cout << "Z80 DD/ED/FD prefix quirk test suite" << std::endl;
-    std::cout << "========================================" << std::endl;
-    std::cout << std::endl;
-
     TestResults results;
     try {
+        std::cout << "========================================" << std::endl;
+        std::cout << "Z80 DD/ED/FD prefix quirk test suite" << std::endl;
+        std::cout << "========================================" << std::endl;
+        std::cout << std::endl;
+
         testLongChainLastPrefixWins(results);
         testMixedChainLastPrefixWins(results);
         testIndexedAccessUsesActiveLatch(results);
         testTrailingEdCancelsIndexPrefix(results);
         testScfResetsLastFlagQOnPrefix(results);
         testCcfResetsLastFlagQOnPrefix(results);
+
+        return z80_test_support::reportResults("DD/ED/FD prefix quirk tests", results);
     } catch (const std::exception& exception) {
         std::cerr << "Exception: " << exception.what() << std::endl;
         return 1;
     }
-
-    return z80_test_support::reportResults("DD/ED/FD prefix quirk tests", results);
 }

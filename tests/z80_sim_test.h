@@ -27,10 +27,10 @@ class Z80SimTest : public Z80BusInterface<Z80SimTest> {
   public:
     Z80SimTest();
     ~Z80SimTest();
-    Z80SimTest(const Z80SimTest&) = delete;
-    Z80SimTest& operator=(const Z80SimTest&) = delete;
-    Z80SimTest(Z80SimTest&&) = delete;
-    Z80SimTest& operator=(Z80SimTest&&) = delete;
+    Z80SimTest(const Z80SimTest& /*other*/) = delete;
+    Z80SimTest& operator=(const Z80SimTest& /*other*/) = delete;
+    Z80SimTest(Z80SimTest&& /*other*/) = delete;
+    Z80SimTest& operator=(Z80SimTest&& /*other*/) = delete;
 
     uint8_t fetchOpcodeImpl(uint16_t address);
     uint8_t peek8Impl(uint16_t address);

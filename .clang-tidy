@@ -26,7 +26,7 @@ Checks: |
   -readability-function-cognitive-complexity,
   -readability-function-size
 
-WarningsAsErrors: ''
+WarningsAsErrors: '*'
 
 # Configure individual checks
 CheckOptions:

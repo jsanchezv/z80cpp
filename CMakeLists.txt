@@ -11,8 +11,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
   message(FATAL_ERROR "In-source builds not allowed. Please run cmake from a separate build directory.")
 endif()
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Standard output directories
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
@@ -100,7 +101,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall")
   if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -fomit-frame-pointer -funroll-loops")
-    if(Z80CPP_NATIVE_ARCH)
+    if(Z80CPP_NATIVE_ARCH AND NOT CMAKE_CROSSCOMPILING)
       set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=native -mtune=native")
     endif()
   endif()
@@ -109,7 +110,7 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID MATCHES "A
   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall")
   if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -fomit-frame-pointer -funroll-loops")
-    if(Z80CPP_NATIVE_ARCH)
+    if(Z80CPP_NATIVE_ARCH AND NOT CMAKE_CROSSCOMPILING)
       set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=native -mtune=native")
     endif()
   endif()
@@ -133,7 +134,8 @@ set(z80cpp_headers include/z80.h include/z80_bus_interface.h include/z80_types.h
 
 # Configure INTERFACE target (header-only)
 function(z80cpp_configure_target target_name)
-  target_compile_features(${target_name} INTERFACE cxx_std_17)
+  # The public headers and all project code use C++14.
+  target_compile_features(${target_name} INTERFACE cxx_std_14)
   target_include_directories(${target_name} INTERFACE $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
                                                       $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/z80cpp>)
 endfunction()

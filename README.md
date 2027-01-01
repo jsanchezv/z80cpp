@@ -15,9 +15,88 @@ This project is a C++ port of the Java-based [Z80Core](https://github.com/jsanch
 *   **Build System**: Modern CMake build system with support for caching and parallel builds.
 
 
-## Usage Example
+## Usage / Integration
 
-See the *test* directory for an example use case.
+z80cpp is a header-only C++14-compatible library. The CPU is the class template `Z80<TBusInterface>`
+(`include/z80.h`); the bus is the CRTP base `Z80BusInterface<TBusInterface>`
+(`include/z80_bus_interface.h`). Your machine class derives from that base, owns the CPU as a
+member, and implements the bus callbacks as public `*Impl` methods:
+
+```cpp
+#include "z80.h"
+#include "z80_bus_interface.h"
+
+class Machine : public Z80BusInterface<Machine> {
+  public:
+    Z80<Machine> cpu;
+
+    Machine() : cpu(*this) {
+        cpu.reset();
+    }
+
+    // Required bus callbacks (all public):
+    uint8_t fetchOpcodeImpl(uint16_t address);      // opcode fetch (M1 cycle)
+    uint8_t peek8Impl(uint16_t address);            // byte read
+    void poke8Impl(uint16_t address, uint8_t value);
+    uint16_t peek16Impl(uint16_t address);          // word read
+    void poke16Impl(uint16_t address, RegisterPair word);
+    uint8_t inPortImpl(uint16_t port);              // I/O input
+    void outPortImpl(uint16_t port, uint8_t value); // I/O output
+    void addressOnBusImpl(uint16_t address, int32_t wstates); // wait cycles
+    void interruptHandlingTimeImpl(int32_t wstates);          // INT/NMI clocks
+    bool isActiveINTImpl() const;                 // INT signal state
+
+    // Optional:
+    // uint8_t interruptVectorImpl();  // IM 2 vector byte; when omitted the core uses 0xFF
+    // With -DWITH_BREAKPOINT_SUPPORT: uint8_t breakpointImpl(uint16_t address, uint8_t opcode);
+    // With -DWITH_EXEC_DONE:          void execDoneImpl();  // per-instruction callback (ULA sync)
+};
+```
+
+See the *test* directory (e.g. `tests/z80_test_support.h`) for a complete, runnable example.
+
+### Integration contract
+
+*   **CRTP with public `*Impl` methods**: the core never accesses machine internals through
+    `friend` declarations and uses no virtual dispatch; it only calls your public `*Impl`
+    methods through the CRTP interface.
+*   **The machine type must be complete where `Z80<Machine>` is instantiated**: the library is
+    header-only and its member bodies are instantiated at the point of use, so every
+    translation unit that uses `Z80<Machine>` must see the full `Machine` definition (all
+    `*Impl` methods declared) there. The simplest layout — the one the tests use — keeps the
+    machine class (with its `Z80<Machine> cpu` member) in a header and includes it everywhere.
+    Because the bus wrappers are plain `inline` (see *Portability* below), the `*Impl` methods
+    may be declared in that header and defined in a separate `.cpp`; the calls then link as
+    ordinary direct calls.
+*   **Host loop**: `execute()` runs a single instruction (including a whole DD/FD-prefixed
+    one). Pathologically long prefix runs yield early: keep calling `execute()` while
+    `isPrefixPending()` is true. INT/NMI are only sampled after an instruction completes.
+*   **Compile-time extensions**: define `WITH_BREAKPOINT_SUPPORT` for the per-address
+    breakpoint API (`setBreakpointAddress`/`clearBreakPoints`) and `WITH_EXEC_DONE` for the
+    `execDone()` callback; the machine must then implement the matching `*Impl` methods.
+*   **Consuming from CMake**: the install exports the `z80cpp::z80cpp` (and
+    `z80cpp::z80cpp-static`) INTERFACE targets — `find_package(z80cpp)` plus
+    `target_link_libraries(app PRIVATE z80cpp::z80cpp)` is enough; no archive is built.
+
+### Portability
+
+*   Project code, public headers, and tests require a C++14-compatible compiler (GCC, Clang, or MSVC).
+    CMake 3.22.1 or newer is required.
+*   The bus wrappers in `z80_bus_interface.h` are plain `inline` by default. They were
+    previously force-inlined with `__attribute__((always_inline))` / `__forceinline`, which is
+    brittle for consumers that instantiate the core across translation-unit boundaries
+    (explicit instantiation, machines defined in a separate `.cpp`, circular headers): when
+    the compiler cannot inline such a call it either fails with
+    "always_inline function might not be inlinable" or depends on LTO. Benchmarks show no
+    measurable difference from plain `inline` (it is still inlined under normal optimization),
+    and the relaxed policy degrades gracefully to an ordinary direct call. To force inlining
+    again, define `Z80_FORCE_INLINE` before including the headers, e.g.
+    `-DZ80_FORCE_INLINE='__attribute__((always_inline)) inline'`.
+*   Branch hints (`Z80_LIKELY`/`Z80_UNLIKELY`) fall back to plain expressions on compilers
+    without `__builtin_expect`.
+*   These guarantees are enforced by regression tests (`z80_cpp14_portability_test`,
+    `z80_separate_translation_unit_test`, `z80_header_policy_test`, `z80_build_policy_test`) so they cannot be
+    silently reintroduced; see *Testing → Portability regression tests*.
 
 *jspeccy at gmail dot com*
 
@@ -28,23 +107,21 @@ See the *test* directory for an example use case.
 
 ### Prerequisites
 
-*   **CMake** (3.25+)
-*   **C++ Compiler** (GCC, Clang, or MSVC supporting C++17)
-*   **Tools** (Optional but recommended): `ccache`, `clang-format`, `clang-tidy`, `cppcheck`
+*   **CMake** (3.22.1 or newer)
+*   **C++ Compiler** (GCC, Clang, or MSVC supporting C++14)
+*   **Tools** (Optional): `ccache`, `clang-format`, `clang-tidy`
 
 ### Build and Run
 
 ```bash
-mkdir build
-cd build
-cmake ..
-make -j$(nproc)
+cmake -S . -B build
+cmake --build build --parallel
 ```
 
 ### Run Tests
 
 ```bash
-make test
+ctest --test-dir build --output-on-failure
 ```
 
 ---
@@ -55,36 +132,35 @@ make test
 
 You can configure the build using the following CMake options:
 
-| Option                  | Default | Description                                     |
-|-------------------------|---------|-------------------------------------------------|
-| `Z80CPP_NATIVE_ARCH`    | `ON`    | Use `-march=native` for local CPU optimization. |
-| `Z80CPP_ENABLE_LTO`     | `ON`    | Enable Link-Time Optimization.                  |
-| `Z80CPP_BUILD_SHARED`   | `ON`    | Build shared library.                           |
-| `Z80CPP_BUILD_STATIC`   | `ON`    | Build static library.                           |
-| `Z80CPP_ENABLE_TESTING` | `ON`    | Build test suite.                               |
-| `Z80CPP_ENABLE_CCACHE`  | `ON`    | Enable ccache for faster rebuilds.              |
-| `Z80CPP_PARALLEL_BUILD` | `ON`    | Enable parallel builds using all CPU cores.     |
+| Option                               | Default | Description                                          |
+|--------------------------------------|---------|------------------------------------------------------|
+| `Z80CPP_NATIVE_ARCH`                 | `ON`    | Use host-specific architecture flags with GCC/Clang. |
+| `Z80CPP_ENABLE_LTO`                  | `ON`    | Enable Link-Time Optimization.                       |
+| `Z80CPP_ENABLE_TESTING`              | `ON`    | Build test suite.                                    |
+| `Z80CPP_ENABLE_PERFORMANCE_TESTS`    | `OFF`   | Register performance-threshold benchmarks with CTest.|
+| `Z80CPP_ENABLE_CCACHE`               | `ON`    | Enable ccache for faster rebuilds.                   |
+| `Z80CPP_PARALLEL_BUILD`              | `ON`    | Enable parallel builds using all CPU cores.          |
+| `Z80CPP_ENABLE_FORMAT`               | `ON`    | Enable clang-format targets (`format`, `format-check`). |
+| `Z80CPP_ENABLE_LINT`                 | `ON`    | Enable clang-tidy lint targets (`lint`, `lint-fix`). |
 
 ### Build Configurations
 
 #### Maximum Performance (Local Use)
 Optimized for the machine you are building on.
 ```bash
-cmake -DCMAKE_BUILD_TYPE=Release \
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
       -DZ80CPP_NATIVE_ARCH=ON \
-      -DZ80CPP_ENABLE_LTO=ON \
-      ..
-make -j$(nproc)
+      -DZ80CPP_ENABLE_LTO=ON
+cmake --build build --parallel
 ```
 
 #### Distribution Build
 Portable binary without architecture-specific instructions.
 ```bash
-cmake -DCMAKE_BUILD_TYPE=Release \
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
       -DZ80CPP_NATIVE_ARCH=OFF \
-      -DZ80CPP_ENABLE_LTO=ON \
-      ..
-make -j$(nproc)
+      -DZ80CPP_ENABLE_LTO=ON
+cmake --build build --parallel
 ```
 
 ### Build Performance
@@ -109,7 +185,7 @@ This fork implements several optimizations to improve emulation speed.
 | Priority | Optimization                      | Expected Gain | Status                    |
 |----------|-----------------------------------|---------------|---------------------------|
 | 1        | Jump table dispatch               | 15-30%        | Not implemented           |
-| 2        | Force inline bus calls            | 10-20%        | ✅ Implemented             |
+| 2        | Inline bus calls (compiler-decided) | 10-20%      | ✅ Implemented             |
 | 3        | Combined flag table               | 5-10%         | Not implemented           |
 | 4        | Inline carry flag                 | 5-8%          | Not implemented           |
 | 5        | Branch hints                      | 3-5%          | ✅ Implemented             |
@@ -121,13 +197,15 @@ This fork implements several optimizations to improve emulation speed.
 | 11       | Cache-friendly member layout      | 2-5%          | ⚠️ Partial (alignas only) |
 | 12       | Upstream develop integration      | N/A           | ✅ Integrated              |
 
+The expected-gain figures are rough estimates, not measurements of this project.
+
 ### Detailed Descriptions
 
 #### 1. Jump Table / Computed Goto
 Replaces large `switch` statements in opcode decoding with function pointer tables or computed gotos (GCC/Clang) to reduce branch misprediction.
 
 #### 2. Inline Bus Interface Calls
-Uses compiler attributes (`__attribute__((always_inline))`, `__forceinline`) to ensure critical memory access methods (`fetchOpcode`, `peek8`, `poke8`) are fully inlined.
+The critical memory access methods (`fetchOpcode`, `peek8`, `poke8`) are thin CRTP wrappers around the machine's `*Impl` methods. They are plain `inline` by default, allowing the compiler to inline them under optimization while remaining robust for consumers that instantiate the core across translation-unit boundaries, where `__attribute__((always_inline))` / `__forceinline` can fail with "always_inline function might not be inlinable". Define `Z80_FORCE_INLINE` before including the headers to request forced inlining; see *Usage / Integration → Portability*.
 
 #### 3. Combined Flag Tables
 Combines four separate 256-byte flag tables into a single structure array to improve cache locality and reduce cache pressure.
@@ -157,7 +235,7 @@ The CMake build turns on interprocedural optimization (`CMAKE_INTERPROCEDURAL_OP
 The four 256-byte flag lookup tables are grouped in a single `FlagTables` structure with `alignas(64)`, so they stay cache-line aligned and share locality during flag computation. Reordering the remaining `Z80` members by access frequency (hot vs. cold) is still pending.
 
 #### 12. Upstream Develop Integration
-Synchronizes the core with the upstream `develop` branch: a per-address breakpoint API (`std::bitset<65536> brkAddr` with `setBreakpointAddress`/`isBreakpointAddress`/`clearBreakPoints`, replacing the single enable flag), reworked `DD`/`ED`/`FD` prefix decoding (`decodeDDFD` decodes a trailing `ED` directly and `lastFlagQ` is reset on `DD`/`FD` entry), and the `LD (nn),A` / `OUT (n),A` corrections. Benchmarks measure no performance change; see the "Performance Benchmarks" section below.
+Synchronizes the core with the upstream `develop` branch: a per-address breakpoint API (`std::bitset<65536> brkAddr` with `setBreakpointAddress`/`isBreakpointAddress`/`clearBreakPoints`, replacing the single enable flag), reworked `DD`/`ED`/`FD` prefix decoding (`decodeDDFD` decodes a trailing `ED` directly and `lastFlagQ` is reset on `DD`/`FD` entry), and the `LD (nn),A` / `OUT (n),A` corrections. The archived benchmark comparison is described below and should not be treated as current performance evidence.
 
 ---
 
@@ -173,20 +251,27 @@ This project uses **clang-format** and **clang-tidy** to maintain consistent cod
 
 ### Usage
 
-From the `build/` directory:
+From the configured `build/` directory (these commands work with any CMake generator):
 
 | Command             | Description                                                        |
 |---------------------|--------------------------------------------------------------------|
-| `make format`       | Format all source files.                                           |
-| `make format-check` | Verify formatting without modifying files.                         |
-| `make lint`         | Run clang-tidy static analysis (requires `compile_commands.json`). |
-| `make lint-fix`     | Run clang-tidy and automatically fix issues.                       |
+| `cmake --build . --target format`       | Format all source files.                                           |
+| `cmake --build . --target format-check` | Verify formatting without modifying files.                         |
+| `cmake --build . --target lint`         | Run clang-tidy static analysis.                                    |
+| `cmake --build . --target lint-fix`     | Run clang-tidy and automatically fix issues.                       |
+
+The format targets are available when `clang-format` is found at configure time; the lint targets
+are available when `clang-tidy` is found. With lint enabled (the default), CMake exports
+`compile_commands.json` automatically.
+
+The `.clang-tidy` configuration sets `WarningsAsErrors: '*'`, so every clang-tidy finding fails the
+`lint` target: warnings are treated as build failures and cannot be merged silently.
 
 ### IDE Integration
 
 *   **VS Code**: Install the C/C++ extension. It will automatically use the `.clang-format` file.
 *   **CLion**: Go to Settings → Editor → Code Style → C/C++ and enable clang-format.
-*   **Xcode**: Use the CMake targets (`make format`) via build settings.
+*   **Xcode**: Run the generated CMake targets from Xcode or with `cmake --build build --target format`.
 
 ---
 
@@ -196,17 +281,18 @@ The project includes a test suite to verify the emulator's correctness.
 
 ### Running Tests
 
-1.  Build the project with testing enabled (default).
-2.  Run the tests using `make test` or `ctest`.
+1.  Configure and build the project with testing enabled (default).
+2.  Run the tests with CTest.
 
 ```bash
-cd build
-make test
+cmake -S . -B build
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
 
 To run the simulator manually:
 ```bash
-./bin/z80_sim_test
+./build/bin/z80_sim_test
 ```
 
 Throughput benchmarks use machine-sensitive thresholds and are excluded from the default correctness suite. To opt in,
@@ -221,6 +307,24 @@ ctest --test-dir build -L performance --output-on-failure
 The performance suite can also be run from the manually triggered GitHub Actions workflow. Game benchmarks are
 registered only when TAP files are present in `tests/roms`.
 
+### Portability regression tests
+
+The compatibility contract described in *Usage / Integration → Portability* is pinned by four
+additional CTest entries, so the old failure modes cannot be silently reintroduced:
+
+*   `z80_cpp14_portability_test` — compiles and runs a consumer of the public headers with
+    `CXX_STANDARD 14` (and `-pedantic-errors` on GCC/Clang), proving the headers stay
+    consumable from C++14 code.
+*   `z80_separate_translation_unit_test` — explicitly instantiates `Z80<Machine>` in its own translation
+    unit, with the machine's `*Impl` bodies in a third unit and LTO disabled, proving the core
+    links across translation-unit boundaries without forced inlining or `friend` access.
+*   `z80_header_policy_test` — scans the public headers (comments stripped) and fails on
+    reintroduced `always_inline`/`__forceinline`, bare `[[nodiscard]]`/`[[maybe_unused]]`, or
+    unguarded `__builtin_expect`.
+*   `z80_build_policy_test` — fails if any project CMake file demands a newer CMake than the
+    documented floor (3.22.1) or if the exported `z80cpp` interface stops advertising
+    `cxx_std_14`.
+
 ---
 
 ## ❓ Troubleshooting
@@ -228,10 +332,17 @@ registered only when TAP files are present in `tests/roms`.
 | Issue                             | Solution                                           |
 |-----------------------------------|----------------------------------------------------|
 | "clang-format not found"          | Install using package manager (brew/apt/dnf).      |
-| "CMake targets not found"         | Run `cmake ..` from the `build/` directory.        |
-| "compile_commands.json not found" | Run `cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON ..`. |
+| "CMake targets not found"         | Configure with `cmake -S . -B build`, then build from that directory. |
+| "compile_commands.json not found" | Enable lint with `-DZ80CPP_ENABLE_LINT=ON` and ensure `clang-tidy` is installed when configuring. |
 
 ## Performance Benchmarks
+
+The tables below are historical snapshots, not fresh measurements of the current code. The current
+benchmark harness reports completed instructions as its MIPS numerator, but the Instruction Mix and
+Arithmetic Heavy generated loops overwrite `B` and `C` while using `BC` as their iteration counter,
+so those workloads do not reliably run the requested iteration counts. The historical tables should
+not be used as current performance claims until the generated workloads are corrected and the
+measurements are rerun.
 
 ### Z80all instruction exerciser timings
 
@@ -430,7 +541,7 @@ Z80 Game Benchmark Test Suite, after integration (upstream `develop` @ 3a4bdf3):
 | Manic Miner   |       0.010 | 20,356,296 | 2010.010 | 493.707 |
 | Pyjamarama    |       0.010 | 20,001,660 | 1976.164 | 494.000 |
 
-The T-States executed are identical before and after the integration for every test, confirming that the upstream changes do not alter the emulated workload. The MIPS differences fall within the run-to-run measurement variance (the ranges overlap for all tests), so the integration introduces no measurable performance regression.
+The recorded T-State totals are identical before and after the integration for every test. The tables show only one representative value per test, not the measurement ranges, so the claimed overlap in run-to-run variance cannot be verified from the published results. In any case, these historical figures are not a current performance baseline (see the benchmark-harness caveat above).
 
 
 
